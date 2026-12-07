@@ -146,16 +146,9 @@ proc xschem_tools::sweeprun::run {} {
     }
     # extracted views: klayout-tools assembles the deck once (contract sim-config.md, SIM-8); every corner's deck
     # is that deck with its SIMCMD and SIMMODELS blocks replaced, as for a schematic netlist
-    set py [xschem_tools::simrun::python_path]
-    if {$py eq {} && [catch {exec python3 -c "import klayout_tools.sim"}]} {
-        fail "Sweep: klayout-tools not found, and [file tail $simcfg] binds extracted views."
+    if {[catch {xschem_tools::simrun::python_env} env]} {
+        fail "Sweep: [file tail $simcfg] binds extracted views, and $env"
         return
-    }
-    set env {}
-    if {$py ne {}} {
-        set pp $py
-        if {[info exists ::env(PYTHONPATH)] && $::env(PYTHONPATH) ne {}} { append pp : $::env(PYTHONPATH) }
-        set env [list PYTHONPATH $pp]
     }
     set busy 1
     say 1 "Sweep: assembling the deck ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])…"
@@ -280,7 +273,12 @@ proc xschem_tools::sweeprun::finished {} {
 proc xschem_tools::sweeprun::escape {s} { string map {\\ \\\\ \" \\\"} $s }
 
 proc xschem_tools::sweeprun::graph {sw plan dir nodes type axes} {
-    set waves [xschem_tools::sweep::waves $sw $plan $dir $nodes $type]
+    place_graph [xschem_tools::sweep::waves $sw $plan $dir $nodes $type] $axes
+}
+
+# Put `waves` (an xschem graph's node lines) into the testbench's sweep graph (xt_sweep=1), placed below the
+# drawing the first time, with the graph attributes in the dict `axes` (logx, x1, x2, y1, y2)
+proc xschem_tools::sweeprun::place_graph {waves axes} {
     set n [llength [split $waves \n]]
     set color [join [colors $n] " "]
     set found -1
@@ -422,8 +420,9 @@ proc xschem_tools::sweeprun::dialog {} {
     ttk::frame $f.b
     ttk::button $f.b.run -text Run -default active -command [namespace code {ok 1}]
     ttk::button $f.b.save -text Save -command [namespace code {ok 0}]
+    ttk::button $f.b.pvt -text "PVT batch" -command [namespace code {ok pvt}]
     ttk::button $f.b.cancel -text Cancel -command [list destroy $W]
-    pack $f.b.cancel $f.b.save $f.b.run -side right -padx {4 0}
+    pack $f.b.cancel $f.b.save $f.b.pvt $f.b.run -side right -padx {4 0}
     grid $f.count -row [expr {$ROWS + 4}] -column 0 -columnspan 2 -sticky w -pady {10 0}
     grid $f.b -row [expr {$ROWS + 4}] -column 2 -columnspan 2 -sticky e -pady {10 0}
     bind $W <Escape> [list destroy $W]
@@ -452,8 +451,17 @@ proc xschem_tools::sweeprun::refresh {} {
         $W.f.name$i state [expr {$v($i,type) in {param source} ? "!disabled" : "disabled"}]
         $W.f.mode$i state [expr {$v($i,type) ni {{} corner} ? "!disabled" : "disabled"}]
     }
-    if {[catch {check [current]} n]} { set v(count) $n; return }
+    if {[catch {check [current]} n]} {
+        set v(count) $n
+        if {[winfo exists $W.f.b.pvt]} { $W.f.b.pvt state disabled }
+        return
+    }
     set v(count) "$n runs"
+    # a PVT batch (klayout-tools) takes corners, temperatures and one supply
+    if {[winfo exists $W.f.b.pvt]} {
+        set ok [expr {![catch {xschem_tools::pvt::cli_args [current] {models {corner tt temperature 27}}}]}]
+        $W.f.b.pvt state [expr {$ok ? "!disabled" : "disabled"}]
+    }
 }
 
 # Check a sweep dict through the same reader as a file; returns the number of runs
@@ -477,5 +485,5 @@ proc xschem_tools::sweeprun::ok {runit} {
     }
     set f [open $swcfg w]; fconfigure $f -encoding utf-8; puts -nonewline $f [to_json $d]; close $f
     destroy $W
-    if {$runit} { run }
+    if {$runit eq "pvt"} { xschem_tools::pvt::run } elseif {$runit} { run }
 }

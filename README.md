@@ -40,7 +40,7 @@ xschem top.sch &
   warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
   `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
 * **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…**, **Simulate
-  extracted views**, **Sweep (.step)…** and **gm/ID of selected transistor**. Cross-probing also needs KLayout
+  extracted views**, **Sweep (.step)…**, **gm/ID of selected transistor** and **Open PVT results…**. Cross-probing also needs KLayout
   running with klayout-tools and the layout linked to the schematic; **Layout > Check KLayout connection** tells
   you whether it is listening.
 
@@ -184,7 +184,27 @@ for Simulate extracted views), Run first has klayout-tools assemble the deck wit
 (`--deck-only`), then makes every corner's deck from it. Run once with `schematic` and once with `rc` to compare
 pre- and post-layout across the same corners.
 
-Monte Carlo and batch PVT runs are not in this dialog: see [docs/integration-map.md](docs/integration-map.md).
+### PVT batches (klayout-tools)
+
+When the rows are only corners, temperatures and one supply source, the dialog's **PVT batch** runs the same
+conditions through klayout-tools instead (`python3 -m klayout_tools.sim.pvt`, contract `pvt-results.md`):
+xschem netlists the testbench, klayout-tools assembles the deck with the config's views, writes one deck and raw
+file per condition in `<netlist>.kt/pvt/`, runs them (resuming conditions whose deck and inputs haven't changed)
+and writes `results.json`. Rows left out stay at the config's corner and temperature; without a source row the
+supply stays as the netlist has it. Then:
+
+* a table lists every condition, its status and measurements (a failed one in red, its error shown when
+  selected); double-click loads a condition's raw file into xschem;
+* the sweep graph shows the plotted nodes of every condition;
+* a note warns when the sim config changed since the batch ran.
+
+**Simulation > Open PVT results…** shows any `results.json`. A PVT batch needs klayout-tools with contract 0.8.0
+(SIM-9). Both give the same numbers: the test runs eight conditions both ways and compares `tpd_hl`.
+
+![The conditions of a PVT batch](docs/img/pvt-table.png)
+![Every condition in the sweep graph](docs/img/pvt-graph.png)
+
+Monte Carlo is not in this dialog: see [docs/integration-map.md](docs/integration-map.md).
 
 ## gm/ID
 
@@ -220,6 +240,7 @@ tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=
 tests/test_simrun.sh           # Simulate extracted views: klayout-tools' deck and ngspice, in xschem under Xvfb
 tests/test_sweep.sh            # sweeps: the file, the ngspice loop, and a run in xschem under Xvfb (SHOTS=<dir>)
 tests/test_gmid.sh             # gm/ID: the helper against ngspice, readout and sizing in xschem (IHP, SHOTS=<dir>)
+tests/test_pvt.sh              # PVT batches: options, the contract's fixtures, a batch in xschem against the sweep
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
 ```

@@ -61,6 +61,20 @@ proc xschem_tools::simrun::python_path {} {
     return {}
 }
 
+# The environment for running klayout-tools' modules ({PYTHONPATH ...}, or {} when python3 has it installed);
+# error when there is none
+proc xschem_tools::simrun::python_env {} {
+    set py [python_path]
+    if {$py eq {}} {
+        if {![catch {exec python3 -c "import klayout_tools.sim"}]} { return {} }
+        error "klayout-tools not found (looked in \$KLAYOUT_TOOLS/python, ~/.klayout/salt/klayout-tools/python and\
+            /foss/designs/klayout-tools/python)."
+    }
+    set pp $py
+    if {[info exists ::env(PYTHONPATH)] && $::env(PYTHONPATH) ne {}} { append pp : $::env(PYTHONPATH) }
+    return [list PYTHONPATH $pp]
+}
+
 # The deck path from --deck-only's output (its first line; "note: ..." lines follow) and the notes
 proc xschem_tools::simrun::deck_of {text} {
     set lines [lmap l [split [string trim $text] \n] {string trim $l}]
@@ -178,12 +192,7 @@ proc xschem_tools::simrun::extracted {} {
         return
     }
     if {![blocks_current $cfg "Simulate extracted views"]} { return }
-    set py [python_path]
-    if {$py eq {} && [catch {exec python3 -c "import klayout_tools.sim"}]} {
-        fail "klayout-tools not found (looked in \$KLAYOUT_TOOLS/python, ~/.klayout/salt/klayout-tools/python and\
-              /foss/designs/klayout-tools/python)."
-        return
-    }
+    if {[catch {python_env} env]} { fail $env; return }
 
     # 1. xschem's netlist, where its own Simulate puts it
     if {[catch {netlist $sch} net]} { fail $net; return }
@@ -191,12 +200,6 @@ proc xschem_tools::simrun::extracted {} {
     set busy 1
     set bound [join [lmap {k v} $views {set _ "$k=$v"}] {, }]
     say 1 "Simulate extracted views: assembling the deck ($bound)…"
-    set env {}
-    if {$py ne {}} {
-        set pp $py
-        if {[info exists ::env(PYTHONPATH)] && $::env(PYTHONPATH) ne {}} { append pp : $::env(PYTHONPATH) }
-        set env [list PYTHONPATH $pp]
-    }
     spawn [file dirname $net] $env [list python3 -m klayout_tools.sim $net --config $cfg --deck-only] \
         [namespace code [list assembled $cfg $d]]
 }

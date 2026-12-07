@@ -1,6 +1,6 @@
 # Integration map: PVT, Monte Carlo, gm/ID and optimization around xschem-tools
 
-Status: draft, 2026-12-06; phases 1–3 and 5 built 2026-12-07 (§5.1–5.3); phase 4 waits on the contract. A planning document, not a contract. Anything
+Status: draft, 2026-12-06; phases 1–5 built 2026-12-07 (§5.1–5.4). A planning document, not a contract. Anything
 here that crosses into klayout-tools is a *proposal* to be made there (see [CLAUDE.md](../CLAUDE.md) and
 [contract/README.md](../contract/README.md)).
 
@@ -298,6 +298,18 @@ tt/ss × 2 temperatures × 2 supplies, each slower than its schematic run.
 
 Not done: a pre- vs post-layout column in one table (today: two runs, two `measures.csv`), and running kpex when
 the extracted netlist is missing or stale (klayout-tools' `--extract`; `--deck-only` only reports it in a note).
+
+### 5.4 Phase 4 (PVT batches through klayout-tools), built 2026-12-07
+
+Contract 0.8.0 (`pvt-results.md`, klayout-tools' SIM-9). `tcl/pvt.tcl`: the Sweep dialog's **PVT batch** maps
+corner, temperature and one source row onto `--corners`, `--temps`, `--supply`/`--supplies` (rows left out:
+the config's corner and temperature, as an interactive sweep), runs the command in the background, and shows
+`results.json` (table, graph, stale-config note). Checked: 8 conditions through klayout-tools give the
+interactive sweep's `tpd_hl`, and the file passes the schema.
+
+Found: the options must be passed as `--temps=-40,125`. argparse takes `--temps -40,125` for an unknown option
+and exits 2, and that is the form `pvt-results.md` and klayout-tools' guide show (reported to klayout-tools,
+docs/proposals/contract-0.8.0-verify.md).
 
 ## 6. Suggested order
 
