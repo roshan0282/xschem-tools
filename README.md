@@ -7,16 +7,41 @@ loaded from an xschemrc and never patches xschem. The interface with klayout-too
 
 Runs in the IIC-OSIC-TOOLS container (or one laid out like it), from `/foss/designs/xschem-tools`.
 
-## Install
+## Install and start
 
-Hook the xschemrc of each project you start xschem from (see [contract/environment.md](contract/environment.md)):
+**Once per project:** hook the project's xschemrc (see [contract/environment.md](contract/environment.md)). The
+script only appends a marked block, once, after a timestamped backup; `--create` writes a new rc that loads the
+PDK's rc, then the add-on.
 
 ```sh
 /foss/designs/xschem-tools/scripts/hook-xschemrc.sh /foss/designs/<project>/xschemrc
 /foss/designs/xschem-tools/scripts/hook-xschemrc.sh --create /foss/designs/<project>/xschemrc   # no rc yet
 ```
 
-The script only appends a marked block, once, after a timestamped backup.
+**Every time, in the shell you start xschem from:**
+
+```sh
+sak-pdk sky130A                  # or gf180mcuD, ihp-sg13g2: the container starts with ihp-sg13g2
+cd /foss/designs/<project>       # xschem reads ./xschemrc from the folder it is started in
+xschem top.sch &
+```
+
+* **Pick the PDK first.** The rc loads `$PDK_ROOT/$PDK/libs.tech/xschem/xschemrc`, so with the container's
+  default a sky130 project gets IHP's libraries. `sak-pdk` also sets `SPICE_USERINIT_DIR`, which ngspice
+  needs to load IHP's models; `export PDK=sky130A` alone does not.
+* **Start xschem in the project folder.** The folder of the schematic doesn't count: `xschem
+  /foss/designs/<project>/top.sch` started elsewhere reads `~/.xschem/xschemrc` instead, and the add-on doesn't
+  load. Hooking `~/.xschem/xschemrc` too works, but `$HOME` is not kept when the container is recreated, so
+  that hook has to be redone then.
+* **Settings go in the project rc, before the hook block** (`set xschem_tools_keys ltspice`, see
+  [Hotkeys](#hotkeys)). Ports come from the environment, set before starting xschem and KLayout alike:
+  `KT_XSCHEM_PORT` (xschem's Tcl server, default 2021) and `KT_LAYOUT_PORT` (KLayout's listener, default 2023).
+* **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally, with no
+  warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
+  `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
+* **Check it loaded:** xschem has a **Layout** menu and **Simulation > Simulation command…**. Cross-probing
+  also needs KLayout running with klayout-tools and the layout linked to the schematic; **Layout > Check KLayout
+  connection** tells you whether it is listening.
 
 ## Hotkeys
 
