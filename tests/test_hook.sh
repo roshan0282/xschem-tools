@@ -33,6 +33,17 @@ check "a last line without a newline is ended first" \
 "$hook" "$work/missing" >/dev/null 2>&1
 check "a missing file is an error and is not created" "[ \$? -eq 1 ] && [ ! -e '$work/missing' ]"
 
+"$hook" --create "$work/created" >/dev/null
+check "--create writes the created fixture, without a backup" \
+  "cmp -s '$work/created' '$fix/created/xschemrc' && [ \$(ls '$work' | grep -c '^created\.bak\.') -eq 0 ]"
+cp "$fix/unhooked/xschemrc" "$work/existing"
+"$hook" --create "$work/existing" >/dev/null
+check "--create on an existing rc only appends" "cmp -s '$work/existing' '$fix/hooked/xschemrc'"
+"$hook" --create "$work/nodir/xschemrc" >/dev/null 2>&1
+check "--create does not make folders" "[ \$? -eq 1 ] && [ ! -e '$work/nodir' ]"
+cp "$fix/unhooked/xschemrc" "$work/hint"
+check "a backup comes with the .gitignore hint" "'$hook' '$work/hint' | grep -q '.gitignore'"
+
 if command -v xschem >/dev/null; then
   mkdir "$work/proj"
   printf 'append XSCHEM_LIBRARY_PATH :.\n' > "$work/proj/xschemrc"
