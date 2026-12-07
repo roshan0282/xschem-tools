@@ -26,10 +26,28 @@ when set. They are left out of LVS netlists (`lvs_ignore=open`), so a layout imp
 
 ![The eight stimulus symbols](docs/img/stimulus-symbols.png)
 
+## Simulation config
+
+Each testbench `<name>.sch` has a config next to it, `<name>.sim.json`
+([contract/sim-config.md](contract/sim-config.md)): the analyses (op, tran, ac, dc, noise), the raw file, extra
+control lines, and the PDK, corner and temperature. It is the source of truth. `tcl/simcfg.tcl` checks it and
+writes two code blocks into the testbench: SIMMODELS (the PDK's model lines for the corner, `.temp`) and SIMCMD
+(the `.control` block: each analysis followed by `write <name>.raw`, so all analyses land in one raw file). Each
+block starts with the config's SHA-256, so a block older than its config is noticed.
+
+From xschem's Tcl console, with the testbench open:
+
+```tcl
+xschem_tools::simcfg::apply          ;# reads <name>.sim.json, places or updates both blocks
+```
+
+![The inverter testbench after apply](docs/img/sim-blocks.png)
+
 ## Tests
 
 ```sh
 scripts/check-contract.sh      # contract/ matches klayout-tools
 tests/test_hook.sh             # hook-xschemrc.sh
 tests/test_symbols.sh          # the stimulus symbols, netlisted by xschem and run in ngspice
+tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xschem and simulated
 ```

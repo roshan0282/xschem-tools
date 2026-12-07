@@ -1,0 +1,274 @@
+# xschem-tools: the simulation config <testbench>.sim.json and the SIMCMD and SIMMODELS code blocks made from it
+# (contract/sim-config.md). The config file is the source of truth; the blocks are generated.
+#
+#   xschem_tools::simcfg::read      cfg        -> dict (validated; errors name the key)
+#   xschem_tools::simcfg::simcmd    cfg        -> the SIMCMD block's value
+#   xschem_tools::simcfg::simmodels cfg        -> the SIMMODELS block's value
+#   xschem_tools::simcfg::status    cfg value  -> current | stale | foreign | none (a block's marker vs the file)
+#   xschem_tools::simcfg::apply     cfg        -> writes both blocks into the schematic open in xschem
+#
+# Everything but `apply` is plain Tcl (tcllib json, sha256) and runs in tclsh.
+
+package require json
+package require sha256
+
+namespace eval xschem_tools::simcfg {
+    variable KEYS {version default cells instances layouts substrate views models analyses output control}
+    variable VIEWS {schematic devices rc c cc}
+    variable CORNERS {tt ss ff sf fs}
+    # per PDK: includes, model library, section per corner (contract/sim-config.md, Models; from klayout-tools'
+    # PVT tables)
+    variable PDKS {
+        sky130A   {includes {} lib libs.tech/ngspice/sky130.lib.spice
+                   sections {tt tt ss ss ff ff sf sf fs fs}}
+        gf180mcuD {includes {libs.tech/ngspice/design.ngspice} lib libs.tech/ngspice/sm141064.ngspice
+                   sections {tt typical ss ss ff ff sf sf fs fs}}
+    }
+    variable FIELDS {
+        op    {required {} optional {}}
+        tran  {required {step stop} optional {start max_step uic}}
+        ac    {required {sweep points start stop} optional {}}
+        dc    {required {source start stop step} optional {sweep2}}
+        noise {required {output input sweep points start stop} optional {points_per_summary}}
+    }
+    # code_shown.sym text: about 20 units per line (measured on a render)
+    variable LINE_HEIGHT 20
+    variable NUMBER {^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?([Mm][Ee][Gg]|[TtGgKkMmUuNnPpFfAa])?$}
+}
+
+proc xschem_tools::simcfg::fail {cfg msg} {
+    error "[file tail $cfg]: $msg"
+}
+
+# -- reading and checking -------------------------------------------------------------------------------------
+proc xschem_tools::simcfg::read {cfg} {
+    variable KEYS; variable VIEWS; variable CORNERS; variable PDKS
+    if {![file readable $cfg]} { fail $cfg "cannot read the file" }
+    set f [open $cfg r]; fconfigure $f -encoding utf-8; set text [::read $f]; close $f
+    if {[catch {json::json2dict $text} d]} { fail $cfg "not JSON: $d" }
+    foreach k [dict keys $d] {
+        if {$k ni $KEYS} { fail $cfg "unknown key '$k'" }
+    }
+    foreach k {version models analyses} {
+        if {![dict exists $d $k]} { fail $cfg "missing '$k'" }
+    }
+    if {![regexp {^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$} [dict get $d version]]} {
+        fail $cfg "version '[dict get $d version]' is not 0.MINOR.PATCH"
+    }
+    set views [list]
+    if {[dict exists $d default]} { lappend views default [dict get $d default] }
+    foreach k {cells instances} {
+        if {[dict exists $d $k]} { dict for {n v} [dict get $d $k] { lappend views "$k.$n" $v } }
+    }
+    foreach {where v} $views {
+        if {$v ni $VIEWS} { fail $cfg "$where: unknown view '$v' (have: $VIEWS)" }
+    }
+    set m [dict get $d models]
+    foreach k [dict keys $m] {
+        if {$k ni {pdk corner temperature includes}} { fail $cfg "models: unknown key '$k'" }
+    }
+    foreach k {pdk corner} {
+        if {![dict exists $m $k]} { fail $cfg "models: missing '$k'" }
+    }
+    if {![dict exists $PDKS [dict get $m pdk]]} { fail $cfg "models: unknown pdk '[dict get $m pdk]' (have: [dict keys $PDKS])" }
+    if {[dict get $m corner] ni $CORNERS} { fail $cfg "models: unknown corner '[dict get $m corner]' (have: $CORNERS)" }
+    if {[dict exists $m temperature] && ![string is double -strict [dict get $m temperature]]} {
+        fail $cfg "models: temperature is not a number"
+    }
+    set analyses [dict get $d analyses]
+    if {[llength $analyses] == 0} { fail $cfg "analyses: none" }
+    set i 0
+    foreach a $analyses {
+        check_analysis $cfg "analyses\[$i\]" $a
+        incr i
+    }
+    if {[dict exists $d output]} {
+        foreach k [dict keys [dict get $d output]] {
+            if {$k ne "raw"} { fail $cfg "output: unknown key '$k'" }
+        }
+        if {[dict exists $d output raw] && ![regexp {^[A-Za-z0-9_.+-]+\.raw$} [dict get $d output raw]]} {
+            fail $cfg "output.raw must be a bare file name ending in .raw"
+        }
+    }
+    if {[dict exists $d control]} {
+        foreach line [dict get $d control] {
+            if {[regexp {[\n\r]} $line] || [regexp -nocase {^[ \t]*\.(control|endc|end)\M} $line]} {
+                fail $cfg "control: '$line' is not allowed (one line each, no .control/.endc/.end)"
+            }
+        }
+    }
+    return $d
+}
+
+proc xschem_tools::simcfg::check_value {cfg where v} {
+    variable NUMBER
+    if {![regexp $NUMBER $v]} { fail $cfg "$where: '$v' is not a number" }
+}
+
+proc xschem_tools::simcfg::check_analysis {cfg where a} {
+    variable FIELDS
+    if {![dict exists $a type]} { fail $cfg "$where: missing 'type'" }
+    set type [dict get $a type]
+    if {![dict exists $FIELDS $type]} { fail $cfg "$where: unknown type '$type' (have: [dict keys $FIELDS])" }
+    set req [dict get $FIELDS $type required]
+    set opt [dict get $FIELDS $type optional]
+    foreach k [dict keys $a] {
+        if {$k ne "type" && $k ni $req && $k ni $opt} { fail $cfg "$where ($type): unknown field '$k'" }
+    }
+    foreach k $req {
+        if {![dict exists $a $k]} { fail $cfg "$where ($type): missing '$k'" }
+    }
+    dict for {k v} $a {
+        switch -- $k {
+            type {}
+            sweep { if {$v ni {dec oct lin}} { fail $cfg "$where: sweep '$v' is not dec, oct or lin" } }
+            points - points_per_summary {
+                if {![string is integer -strict $v] || $v < 1} { fail $cfg "$where: $k must be a whole number >= 1" }
+            }
+            uic { if {![string is boolean -strict $v]} { fail $cfg "$where: uic must be true or false" } }
+            source - input {
+                if {![regexp {^[VvIi][^\s.]*$} $v]} { fail $cfg "$where: $k '$v' is not a source name (V... or I...)" }
+            }
+            output {
+                if {![regexp {^[^\s,()]+(,[^\s,()]+)?$} $v]} { fail $cfg "$where: output '$v' is not 'node' or 'node,ref'" }
+            }
+            sweep2 {
+                foreach s {source start stop step} {
+                    if {![dict exists $v $s]} { fail $cfg "$where: sweep2 missing '$s'" }
+                }
+                foreach s [dict keys $v] {
+                    if {$s ni {source start stop step}} { fail $cfg "$where: sweep2 unknown field '$s'" }
+                }
+                if {![regexp {^[VvIi][^\s.]*$} [dict get $v source]]} { fail $cfg "$where: sweep2 source is not a source name" }
+                foreach s {start stop step} { check_value $cfg "$where.sweep2.$s" [dict get $v $s] }
+            }
+            default { check_value $cfg "$where.$k" $v }
+        }
+    }
+}
+
+# -- the blocks -----------------------------------------------------------------------------------------------
+proc xschem_tools::simcfg::marker {cfg} {
+    return "* kt-sim-config [file tail $cfg] sha256=[sha2::sha256 -hex -filename $cfg]"
+}
+
+proc xschem_tools::simcfg::stem {cfg} {
+    set name [file tail $cfg]
+    if {[string match *.sim.json $name]} { return [string range $name 0 end-9] }
+    return [file rootname $name]
+}
+
+proc xschem_tools::simcfg::analysis_line {a} {
+    set type [dict get $a type]
+    switch -- $type {
+        op { return op }
+        tran {
+            set line "tran [dict get $a step] [dict get $a stop]"
+            if {[dict exists $a start] || [dict exists $a max_step]} {
+                append line " " [expr {[dict exists $a start] ? [dict get $a start] : 0}]
+                if {[dict exists $a max_step]} { append line " " [dict get $a max_step] }
+            }
+            if {[dict exists $a uic] && [string is true [dict get $a uic]]} { append line " uic" }
+            return $line
+        }
+        ac { return "ac [dict get $a sweep] [dict get $a points] [dict get $a start] [dict get $a stop]" }
+        dc {
+            set line "dc [dict get $a source] [dict get $a start] [dict get $a stop] [dict get $a step]"
+            if {[dict exists $a sweep2]} {
+                set s [dict get $a sweep2]
+                append line " [dict get $s source] [dict get $s start] [dict get $s stop] [dict get $s step]"
+            }
+            return $line
+        }
+        noise {
+            set line "noise v([dict get $a output]) [dict get $a input] [dict get $a sweep] [dict get $a points]"
+            append line " [dict get $a start] [dict get $a stop]"
+            if {[dict exists $a points_per_summary]} { append line " " [dict get $a points_per_summary] }
+            return $line
+        }
+    }
+}
+
+proc xschem_tools::simcfg::simcmd {cfg} {
+    set d [read $cfg]
+    set raw [expr {[dict exists $d output raw] ? [dict get $d output raw] : "[stem $cfg].raw"}]
+    set out [list [marker $cfg] .control "save all"]
+    set first 1
+    foreach a [dict get $d analyses] {
+        lappend out [analysis_line $a] "write $raw"
+        # every analysis lands in the same raw file, each as its own plot
+        if {$first} { lappend out "set appendwrite"; set first 0 }
+    }
+    if {[dict exists $d control]} { lappend out {*}[dict get $d control] }
+    lappend out .endc
+    return "[join $out \n]\n"
+}
+
+proc xschem_tools::simcfg::simmodels {cfg} {
+    variable PDKS
+    set d [read $cfg]
+    set m [dict get $d models]
+    set pdk [dict get $m pdk]
+    set p [dict get $PDKS $pdk]
+    set root "\$::env(PDK_ROOT)/$pdk"
+    set out [list [marker $cfg]]
+    foreach inc [dict get $p includes] { lappend out ".include $root/$inc" }
+    lappend out ".lib $root/[dict get $p lib] [dict get [dict get $p sections] [dict get $m corner]]"
+    if {[dict exists $m includes]} {
+        foreach inc [dict get $m includes] {
+            lappend out ".include [file normalize [file join [file dirname [file normalize $cfg]] $inc]]"
+        }
+    }
+    set temp [expr {[dict exists $m temperature] ? [dict get $m temperature] : 27}]
+    lappend out ".temp $temp"
+    return "tcleval([join $out \n]\n)"
+}
+
+# A block value's marker against the config file now: current (same file, same hash), stale (same file, the file
+# changed since), foreign (names another file), none (no marker: hand-written).
+proc xschem_tools::simcfg::status {cfg value} {
+    if {![regexp {\* kt-sim-config (\S+) sha256=([0-9a-f]{64})} $value -> name hash]} { return none }
+    if {$name ne [file tail $cfg]} { return foreign }
+    if {$hash ne [sha2::sha256 -hex -filename $cfg]} { return stale }
+    return current
+}
+
+# -- into the open schematic (needs xschem) -------------------------------------------------------------------
+# The config next to the open schematic: <dir>/<stem>.sim.json
+proc xschem_tools::simcfg::config_of_schematic {{sch {}}} {
+    if {$sch eq {}} { set sch [xschem get schname] }
+    return [file join [file dirname $sch] "[file rootname [file tail $sch]].sim.json"]
+}
+
+proc xschem_tools::simcfg::has_instance {name} {
+    for {set i 0} {$i < [xschem get instances]} {incr i} {
+        if {[xschem getprop instance $i name] eq $name} { return 1 }
+    }
+    return 0
+}
+
+# Write both blocks from `cfg` into the open schematic: set the value of existing SIMMODELS/SIMCMD instances, or
+# place code_shown.sym instances above the drawing, stacked (their first lines are long), SIMCMD nearest the
+# drawing. One undoable change per block. Returns what it did.
+proc xschem_tools::simcfg::apply {{cfg {}}} {
+    variable LINE_HEIGHT
+    if {$cfg eq {}} { set cfg [config_of_schematic] }
+    set texts [list SIMCMD [simcmd $cfg] SIMMODELS [simmodels $cfg]]
+    lassign [xschem get bbox] x1 y1 x2 y2
+    if {![string is double -strict $x1]} { lassign {0 0 0 0} x1 y1 x2 y2 }
+    set x [expr {round($x1 / 10.0) * 10}]
+    set y [expr {round($y1 / 10.0) * 10}]
+    set did [list]
+    foreach {name text} $texts {
+        if {![has_instance $name]} {
+            # code_shown's text hangs below its origin: room for its lines (+ the title), then a gap
+            set y [expr {$y - 60 - ([llength [split $text \n]] + 1) * $LINE_HEIGHT}]
+            xschem instance code_shown.sym $x $y 0 0 "name=$name only_toplevel=true"
+            lappend did "placed $name"
+        } else {
+            lappend did "updated $name"
+        }
+        xschem setprop instance $name value $text
+    }
+    return [lreverse $did]
+}
