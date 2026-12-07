@@ -8,6 +8,7 @@ set ::xschem_tools::dir [file dirname [file normalize [info script]]]
 source [file join $::xschem_tools::dir simcfg.tcl]
 source [file join $::xschem_tools::dir simdlg.tcl]
 if {![namespace exists xschem_tools::keys]} { source [file join $::xschem_tools::dir keys.tcl] }
+source [file join $::xschem_tools::dir layout.tcl]
 
 if {![info exists ::has_x]} {return}
 
@@ -19,6 +20,18 @@ proc xschem_tools::add_menus {{top .}} {
     set acc [dict get {free Ctrl+Shift+D ltspice A none {}} [xschem_tools::keys::mode]]
     $m insert 0 command -label "Simulation command…" -command xschem_tools::simdlg::open -accelerator $acc
     $m insert 1 separator
+    # Layout menu, before Help: cross-probing with KLayout (tcl/layout.tcl)
+    set bar [expr {$top eq "." ? "" : $top}].menubar
+    if {![winfo exists $bar.xt_layout]} {
+        menu $bar.xt_layout -tearoff 0
+        $bar insert Help cascade -label Layout -menu $bar.xt_layout
+        set acc [expr {[xschem_tools::keys::mode] eq "none" ? "" : "Ctrl+Shift+L"}]
+        $bar.xt_layout add command -label "Show selection in layout" -accelerator $acc \
+            -command xschem_tools::layout::show_selection
+        $bar.xt_layout add command -label "Push to layout (saves first)" -command xschem_tools::layout::push
+        $bar.xt_layout add separator
+        $bar.xt_layout add command -label "Check KLayout connection" -command xschem_tools::layout::ping
+    }
 }
 xschem_tools::add_menus
 

@@ -39,6 +39,7 @@ set xschem_tools_keys ltspice   ;# or free (the default), or none
 | Ctrl+R | Rotate | free |
 | Ctrl+Y | Redo | free |
 | Ctrl+Shift+D | Simulation command dialog | free |
+| Ctrl+Shift+L | Show the selection in the layout (KLayout) | free |
 | R, C, L, D, G | Place a resistor, capacitor, inductor, diode, ground (`devices/`) | ltspice |
 | A | Simulation command dialog | ltspice |
 | Ctrl+E | Mirror | ltspice |
@@ -50,6 +51,25 @@ replace xschem's: `r` (rectangle), `c` (copy; F6 still copies), `l` (line), `d` 
 back), Ctrl+Z (zoom out; the mouse wheel still zooms). A key you have set yourself in `replace_key` is left
 alone. Keys that stand for an xschem action are added to xschem's `replace_key` table; the others are bound on a
 bind tag in front of each drawing window's own.
+
+## Cross-probing with KLayout
+
+The **Layout** menu talks to klayout-tools in KLayout over `127.0.0.1`, port `$KT_LAYOUT_PORT` (default 2023)
+([contract/messages.md](contract/messages.md)):
+
+* **Show selection in layout** (Ctrl+Shift+L): selects and zooms to the selected instances in the layout linked
+  to this schematic. Vector instances are sent one bit each (`M5[1:0]` as `M5[1]`, `M5[0]`), and inside a block
+  the path starts at the top (`x2[1]/M1`). Labels and pins are left out.
+* **Push to layout (saves first)**: saves the schematic if it has changes, then runs Update from schematic in
+  KLayout; its report is shown there. Only from the top schematic, and never for a testbench (a schematic with a
+  SIMCMD block).
+* **Check KLayout connection**: whether KLayout is listening.
+
+Replies are shown at the right end of xschem's status bar for 15 s. xschem never waits on KLayout: if it is not
+listening, the message says so at once; if it doesn't answer, the request gives up after 2 s.
+
+The other direction (KLayout's Show selection in xschem and Follow xschem selection) uses xschem's own Tcl
+server, which the add-on turns on (`xschem_listen_port`, `$KT_XSCHEM_PORT`, default 2021).
 
 ## Stimulus symbols
 
@@ -96,4 +116,5 @@ tests/test_symbols.sh          # the stimulus symbols, netlisted by xschem and r
 tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xschem and simulated
 tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=<dir> saves screenshots)
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
+tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
 ```

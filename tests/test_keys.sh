@@ -20,7 +20,7 @@ check "a user's replace_key entry is kept" \
 check "an unknown keymap falls back to free, with a warning" \
   "tcl 'set xschem_tools_keys vim; puts [xschem_tools::keys::mode]' | grep -q 'use free, ltspice or none' "
 check "every key has a help line" \
-  "[ \"\$(tcl 'set xschem_tools_keys ltspice; puts [llength [xschem_tools::keys::list_keys]]')\" = 40 ]"
+  "[ \"\$(tcl 'set xschem_tools_keys ltspice; puts [llength [xschem_tools::keys::list_keys]]')\" = 42 ]"
 check "the ltspice keys xschem uses are exactly R C L D G A, Ctrl-E, Ctrl-Z (keys.help)" "$(cat <<'CHK'
 tcl 'foreach {k h} {Key-r r Key-c c Key-l l Key-d d Key-g g Key-a a} { }
      set keys [dict keys [dict get $xschem_tools::keys::COMMANDS ltspice]]
@@ -31,7 +31,7 @@ CHK
 help=/foss/tools/xschem/share/xschem/keys.help
 if [ -r "$help" ]; then
   check "the free keys are not in xschem's key list" \
-    "! grep -Eq 'F[2-9]' '$help' && ! grep -Eiq \"^ctrl +'[ry]'\" '$help' && ! grep -Eiq \"^ctrl\\+shift +'D'\" '$help'"
+    "! grep -Eq 'F[2-9]' '$help' && ! grep -Eiq \"^ctrl +'[ry]'\" '$help' && ! grep -Eiq \"^ctrl\\+shift +'[DL]'\" '$help'"
 fi
 
 if ! command -v xschem >/dev/null || ! command -v xvfb-run >/dev/null; then echo "skip xschem parts"; exit $fail; fi
