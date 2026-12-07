@@ -34,6 +34,21 @@ contract changed in klayout-tools and needs copying here, or `contract/` was edi
 - Netlisting must never depend on the add-on: klayout-tools netlists schematics in batch with only the PDK's
   xschemrc (`contract/environment.md`).
 
+## xschemrc rules (contract/environment.md)
+
+1. Never overwrite or rewrite an xschemrc. Only `scripts/hook-xschemrc.sh` touches one: it appends the marked
+   block (`# >>> xschem-tools >>>` … `# <<< xschem-tools <<<`) if absent, after a timestamped backup.
+2. Never edit the system-wide xschemrc or a PDK xschemrc.
+3. All add-on settings live in `xschemrc.snippet`, guarded by `::xschem_tools_loaded` (safe to source twice).
+4. The primary hook is the end of each project's `./xschemrc`, after its PDK setup. Hooking
+   `~/.xschem/xschemrc` is optional and must be redone after the container is recreated.
+5. Rc-time settings (variables, `xschem_listen_port`, `replace_key`) go in the snippet. Anything calling `xschem`
+   subcommands, building menus or binding keys goes in `tcl/xschem_tools.tcl` (via `tcl_files`), which returns
+   when `::has_x` is unset (batch) and must not assume the command-line schematic is loaded yet.
+6. With `--rcfile X`, the add-on loads only if X sources the snippet. Netlisting must never depend on it.
+
+`tests/test_hook.sh` checks the hook script against `contract/fixtures/xschemrc/`.
+
 ## Environment
 
 - The repositories live in `/foss/designs` inside the IIC-OSIC-TOOLS container, the persistent mount:
