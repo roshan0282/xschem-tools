@@ -225,11 +225,11 @@ proc xschem_tools::simcfg::simmodels {cfg} {
 }
 
 # A block value's marker against the config file now: current (same file, same hash), stale (same file, the file
-# changed since), foreign (names another file), none (no marker: hand-written).
+# changed since or is gone), foreign (names another file), none (no marker: hand-written).
 proc xschem_tools::simcfg::status {cfg value} {
     if {![regexp {\* kt-sim-config (\S+) sha256=([0-9a-f]{64})} $value -> name hash]} { return none }
     if {$name ne [file tail $cfg]} { return foreign }
-    if {$hash ne [sha2::sha256 -hex -filename $cfg]} { return stale }
+    if {![file readable $cfg] || $hash ne [sha2::sha256 -hex -filename $cfg]} { return stale }
     return current
 }
 
@@ -271,4 +271,84 @@ proc xschem_tools::simcfg::apply {{cfg {}}} {
         xschem setprop instance $name value $text
     }
     return [lreverse $did]
+}
+
+# -- writing a config -----------------------------------------------------------------------------------------
+# The JSON text of a config dict (as `read` returns it). Types follow contract/sim-config.schema.json: values
+# that are plain numbers are written as numbers, SPICE values with a suffix ('10p') as strings.
+proc xschem_tools::simcfg::to_json {d} {
+    package require json::write
+    json::write indented 1
+    json::write aligned 0
+    set S {json::write string}
+    set obj [list]
+    foreach k {version default cells instances layouts substrate views models analyses output control} {
+        if {![dict exists $d $k]} { continue }
+        set v [dict get $d $k]
+        switch -- $k {
+            version - default { lappend obj $k [{*}$S $v] }
+            cells - instances - layouts - substrate { lappend obj $k [json_strings $v] }
+            views {
+                set o [list]
+                dict for {cell m} $v { lappend o $cell [json_strings $m] }
+                lappend obj $k [json::write object {*}$o]
+            }
+            models {
+                set o [list pdk [{*}$S [dict get $v pdk]] corner [{*}$S [dict get $v corner]]]
+                if {[dict exists $v temperature]} { lappend o temperature [json_value [dict get $v temperature]] }
+                if {[dict exists $v includes]} {
+                    lappend o includes [json::write array {*}[lmap i [dict get $v includes] {{*}$S $i}]]
+                }
+                lappend obj $k [json::write object {*}$o]
+            }
+            analyses { lappend obj $k [json::write array {*}[lmap a $v {json_analysis $a}]] }
+            output { lappend obj $k [json_strings $v] }
+            control { lappend obj $k [json::write array {*}[lmap l $v {{*}$S $l}]] }
+        }
+    }
+    return "[json::write object {*}$obj]\n"
+}
+
+proc xschem_tools::simcfg::json_strings {d} {
+    set o [list]
+    dict for {k v} $d { lappend o $k [json::write string $v] }
+    return [json::write object {*}$o]
+}
+
+proc xschem_tools::simcfg::json_value {v} {
+    if {[string is double -strict $v] && [regexp {^[+-]?[0-9.]} $v]} { return $v }
+    return [json::write string $v]
+}
+
+proc xschem_tools::simcfg::json_analysis {a} {
+    set o [list]
+    dict for {k v} $a {
+        switch -- $k {
+            type - sweep - source - input - output { lappend o $k [json::write string $v] }
+            points - points_per_summary { lappend o $k [expr {int($v)}] }
+            uic { lappend o $k [expr {[string is true $v] ? "true" : "false"}] }
+            sweep2 {
+                set s [list source [json::write string [dict get $v source]]]
+                foreach f {start stop step} { lappend s $f [json_value [dict get $v $f]] }
+                lappend o $k [json::write object {*}$s]
+            }
+            default { lappend o $k [json_value $v] }
+        }
+    }
+    return [json::write object {*}$o]
+}
+
+# Check `d` (through the same `read` as any config) and write it to `cfg`. Nothing is written if it is invalid;
+# the error names the key.
+proc xschem_tools::simcfg::write {cfg d} {
+    set text [to_json $d]
+    set dir [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] xt-simcfg-[pid]-[clock clicks]]
+    file mkdir $dir
+    set tmp [file join $dir [file tail $cfg]]
+    set f [open $tmp w]; fconfigure $f -encoding utf-8; puts -nonewline $f $text; close $f
+    set rc [catch {read $tmp} err]
+    file delete -force $dir
+    if {$rc} { return -code error $err }
+    set f [open $cfg w]; fconfigure $f -encoding utf-8; puts -nonewline $f $text; close $f
+    return $cfg
 }

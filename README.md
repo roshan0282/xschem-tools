@@ -35,7 +35,18 @@ writes two code blocks into the testbench: SIMMODELS (the PDK's model lines for 
 (the `.control` block: each analysis followed by `write <name>.raw`, so all analyses land in one raw file). Each
 block starts with the config's SHA-256, so a block older than its config is noticed.
 
-From xschem's Tcl console, with the testbench open:
+**Simulation > Simulation command…** opens a dialog for the testbench shown: one tab per analysis (DC op pnt,
+Transient, AC Analysis, DC Sweep, Noise), each with a *Run this analysis* box and the ngspice line it gives, and
+a tab for the PDK, corner, temperature, raw file, extra model files and extra `.control` lines. OK checks the
+values, writes `<name>.sim.json` and places or updates both blocks; an invalid value is reported and nothing is
+written. Save the schematic afterwards as usual. The dialog notes a SIMCMD written by hand (OK asks before
+replacing it) and other blocks with `.lib` lines, such as a PDK template's `TT_MODELS`, which would load the
+models twice.
+
+![The Transient tab](docs/img/simcmd-transient.png)
+![The Models and output tab](docs/img/simcmd-models.png)
+
+The same from xschem's Tcl console, after editing the file by hand:
 
 ```tcl
 xschem_tools::simcfg::apply          ;# reads <name>.sim.json, places or updates both blocks
@@ -50,4 +61,5 @@ scripts/check-contract.sh      # contract/ matches klayout-tools
 tests/test_hook.sh             # hook-xschemrc.sh
 tests/test_symbols.sh          # the stimulus symbols, netlisted by xschem and run in ngspice
 tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xschem and simulated
+tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=<dir> saves screenshots)
 ```
