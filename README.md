@@ -18,6 +18,39 @@ Hook the xschemrc of each project you start xschem from (see [contract/environme
 
 The script only appends a marked block, once, after a timestamped backup.
 
+## Hotkeys
+
+LTspice-style keys, in two keymaps. Pick one with a line in the xschemrc, before the hook block:
+
+```tcl
+set xschem_tools_keys ltspice   ;# or free (the default), or none
+```
+
+| Key | Does | Keymap |
+|---|---|---|
+| F2 | Place a symbol (xschem's Insert) | free |
+| F3 | Draw a wire | free |
+| F4 | Place a net label | free |
+| F5 | Delete | free |
+| F6 | Copy (duplicate) | free |
+| F7 | Move | free |
+| F8 | Move, stretching wires (drag) | free |
+| F9, Shift+F9 | Undo, redo | free |
+| Ctrl+R | Rotate | free |
+| Ctrl+Y | Redo | free |
+| Ctrl+Shift+D | Simulation command dialog | free |
+| R, C, L, D, G | Place a resistor, capacitor, inductor, diode, ground (`devices/`) | ltspice |
+| A | Simulation command dialog | ltspice |
+| Ctrl+E | Mirror | ltspice |
+| Ctrl+Z | Undo | ltspice |
+
+`free` uses only keys xschem leaves unused, so all of xschem's own keys keep working. `ltspice` adds keys that
+replace xschem's: `r` (rectangle), `c` (copy; F6 still copies), `l` (line), `d` (unselect), `g` (half snap),
+`a` (Symbol > Make symbol from schematic, whose menu entry still shows `A`), Ctrl+E (back to parent; BackSpace still goes
+back), Ctrl+Z (zoom out; the mouse wheel still zooms). A key you have set yourself in `replace_key` is left
+alone. Keys that stand for an xschem action are added to xschem's `replace_key` table; the others are bound on a
+bind tag in front of each drawing window's own.
+
 ## Stimulus symbols
 
 `xschem_tools/vpulse.sym`, `vsin.sym`, `vpwl.sym`, `vexp.sym` and the current versions `ipulse.sym`, `isin.sym`,
@@ -62,4 +95,5 @@ tests/test_hook.sh             # hook-xschemrc.sh
 tests/test_symbols.sh          # the stimulus symbols, netlisted by xschem and run in ngspice
 tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xschem and simulated
 tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=<dir> saves screenshots)
+tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 ```

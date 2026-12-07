@@ -1,6 +1,5 @@
 # xschem-tools: rc-time settings only (contract/environment.md, rules 3 and 5).
 # Sourced by the hook block at the end of an xschemrc, after its PDK setup. Safe to source more than once.
-# Still to come: hotkeys (replace_key).
 if {[info exists ::xschem_tools_loaded]} {return}
 set ::xschem_tools_loaded 1
 if {[info exists ::env(KT_XSCHEM_PORT)]} {set ::xschem_listen_port $::env(KT_XSCHEM_PORT)} else {set ::xschem_listen_port 2021}
@@ -8,3 +7,7 @@ if {[info exists ::env(KT_XSCHEM_PORT)]} {set ::xschem_listen_port $::env(KT_XSC
 # which resets XSCHEM_LIBRARY_PATH
 append ::XSCHEM_LIBRARY_PATH :[file join [file dirname [file normalize [info script]]] symbols]
 lappend ::tcl_files [file join [file dirname [file normalize [info script]]] tcl xschem_tools.tcl]
+# hotkeys: xschem_tools_keys (free, ltspice, none; set it before the hook) picks the keymap; the remaps go into
+# replace_key now, before xschem builds its windows
+source [file join [file dirname [file normalize [info script]]] tcl keys.tcl]
+xschem_tools::keys::set_replace_keys
