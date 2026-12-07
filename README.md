@@ -1,8 +1,24 @@
 # xschem-tools
 
 A Tcl add-on for xschem: LTspice-style hotkeys and placement, a simulation-command dialog, parametric stimulus
-symbols, and two-way cross-probing with [klayout-tools](https://github.com/uoftasic/klayout-tools). It is
-loaded from an xschemrc and never patches xschem. The interface with klayout-tools is the contract in
+symbols, sweeps across corners, temperatures, parameters and supplies, PVT batches, gm/ID readout and sizing,
+optimization, post-layout simulation, and two-way cross-probing with
+[klayout-tools](https://github.com/uoftasic/klayout-tools). It is loaded from an xschemrc and never patches
+xschem.
+
+**[docs/guide.md](docs/guide.md)** covers every part in detail: the files read and written, how each run works,
+requirements and troubleshooting. This README is the short version.
+
+| Part | Menu | Section |
+|---|---|---|
+| Hotkeys, stimulus symbols | | [Hotkeys](#hotkeys), [Stimulus symbols](#stimulus-symbols) |
+| Simulation config and its dialog | Simulation > Simulation command… | [Simulation config](#simulation-config) |
+| Post-layout views (kpex netlists) | Simulation > Simulate extracted views | [Extracted views](#extracted-views) |
+| LTspice-style `.step` sweeps | Simulation > Sweep (.step)… | [Sweeps](#sweeps-step) |
+| PVT batches (klayout-tools) | Sweep dialog > PVT batch; Simulation > Open PVT results… | [PVT batches](#pvt-batches-klayout-tools) |
+| gm/ID readout and sizing | Simulation > gm/ID of selected transistor | [gm/ID](#gmid) |
+| Optimization (PyOPUS) | Simulation > Optimize… | [Optimization](#optimization) |
+| Cross-probing with KLayout | Layout | [Cross-probing](#cross-probing-with-klayout) | The interface with klayout-tools is the contract in
 [contract/](contract/README.md), a read-only copy of klayout-tools' `docs/contracts/xschem/`.
 
 Runs in the IIC-OSIC-TOOLS container (or one laid out like it), from `/foss/designs/xschem-tools`.
@@ -36,13 +52,16 @@ xschem top.sch &
 * **Settings go in the project rc, before the hook block** (`set xschem_tools_keys ltspice`, see
   [Hotkeys](#hotkeys)). Ports come from the environment, set before starting xschem and KLayout alike:
   `KT_XSCHEM_PORT` (xschem's Tcl server, default 2021) and `KT_LAYOUT_PORT` (KLayout's listener, default 2023).
+* **Netlists and results go to xschem's netlist folder.** IHP's rc sets `./simulations`; sky130A and gf180mcuD
+  leave xschem's default `~/.xschem/simulations`, which is lost when the container is recreated. Add
+  `set netlist_dir [pwd]/simulations` to the project rc, before the hook block, to keep them.
 * **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally, with no
   warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
   `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
 * **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…**, **Simulate
-  extracted views**, **Sweep (.step)…**, **gm/ID of selected transistor** and **Open PVT results…**. Cross-probing also needs KLayout
-  running with klayout-tools and the layout linked to the schematic; **Layout > Check KLayout connection** tells
-  you whether it is listening.
+  extracted views**, **Sweep (.step)…**, **gm/ID of selected transistor**, **Open PVT results…** and
+  **Optimize…**. Cross-probing also needs KLayout running with klayout-tools and the layout linked to the
+  schematic; **Layout > Check KLayout connection** tells you whether it is listening.
 
 ## Hotkeys
 
@@ -229,6 +248,34 @@ ngspice within 1% at the reference finger width; at 1 µm fingers it is 14% off.
 The lookups run in `python/xt_gmid.py` (pygmid, numpy), started as a separate process for each request
 (about a second).
 
+## Optimization
+
+**Simulation > Optimize…** varies `.param`s of the testbench until its `meas` results meet their goals, judged
+on the worst case over the conditions you give (corners, temperatures, supply values). The dialog edits
+`<name>.opt.json`:
+
+* **Variables** (up to four): a `.param` the circuit uses (`W={wn}`), its range, lin or log scale, an optional
+  start (else its value in the schematic). The dialog offers the testbench's `.params` (from a code block's
+  `.param` lines or a `param.sym`) and shows where each is defined.
+* **Conditions:** corners, temperatures, a supply source and its values; every candidate runs at all of them.
+* **Goals** (up to four), each on a measurement: `min`, `max` (objectives), `below`, `above` (limits) or `target`.
+* **Method:** `hj` (Hooke-Jeeves, the default), `boxcomplex` or `psade` (global), and the most candidates.
+
+Run netlists the testbench (with extracted views, through klayout-tools, as for sweeps), writes one deck per
+corner into `<netlist folder>/<name>.opt/` with the sweep's loop over the other conditions, and starts
+`python/xt_opt.py` (PyOPUS). It keeps one ngspice per corner running (`ngspice -p`), so the PDK's models load
+once and each candidate takes well under a second for a small circuit. A progress window shows each candidate
+and the best so far; **Stop** keeps the best found. The result shows each variable's start and best value and
+each goal's worst case before and after; **Apply** writes the best values into the `.param` lines as one undo
+step.
+
+![The Optimize dialog](docs/img/opt-dialog.png)
+![The result of a run](docs/img/opt-result.png)
+
+Checked: the inverter's NMOS width, aimed at the `tpd_hl` of `wn = 2` from `wn = 1`, comes out at 2 (45
+candidates, 29 s on sky130A); on a divider with known answers, all three methods find them within 1%. Cost
+function, files and limits: [docs/guide.md](docs/guide.md#8-optimization).
+
 ## Tests
 
 ```sh
@@ -241,6 +288,7 @@ tests/test_simrun.sh           # Simulate extracted views: klayout-tools' deck a
 tests/test_sweep.sh            # sweeps: the file, the ngspice loop, and a run in xschem under Xvfb (SHOTS=<dir>)
 tests/test_gmid.sh             # gm/ID: the helper against ngspice, readout and sizing in xschem (IHP, SHOTS=<dir>)
 tests/test_pvt.sh              # PVT batches: options, the contract's fixtures, a batch in xschem against the sweep
+tests/test_opt.sh              # optimization: the file, .params, the helper on known answers, a run in xschem (SHOTS=<dir>)
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
 ```

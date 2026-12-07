@@ -33,28 +33,32 @@ proc xschem_tools::sweeprun::to_json {d} {
     package require json::write
     json::write indented 1
     json::write aligned 0
+    set axes [lmap a [dict get $d axes] {axis_json $a}]
     set S {json::write string}
-    set axes {}
-    foreach a [dict get $d axes] {
-        set o [list type [{*}$S [dict get $a type]]]
-        if {[dict exists $a name]} { lappend o name [{*}$S [dict get $a name]] }
-        foreach how {values lin dec oct} {
-            if {![dict exists $a $how]} { continue }
-            if {$how eq "values"} {
-                lappend o values [json::write array {*}[lmap v [dict get $a values] {value $v}]]
-            } else {
-                set s {}
-                dict for {k v} [dict get $a $how] { lappend s $k [value $v] }
-                lappend o $how [json::write object {*}$s]
-            }
-        }
-        lappend axes [json::write object {*}$o]
-    }
     set obj [list version [{*}$S [dict get $d version]] axes [json::write array {*}$axes]]
     if {[dict exists $d plot] && [llength [dict get $d plot]]} {
         lappend obj plot [json::write array {*}[lmap n [dict get $d plot] {{*}$S $n}]]
     }
     return "[json::write object {*}$obj]\n"
+}
+
+# One sweep row (axis dict) as a JSON object; json::write's settings are the caller's
+proc xschem_tools::sweeprun::axis_json {a} {
+    package require json::write
+    set S {json::write string}
+    set o [list type [{*}$S [dict get $a type]]]
+    if {[dict exists $a name]} { lappend o name [{*}$S [dict get $a name]] }
+    foreach how {values lin dec oct} {
+        if {![dict exists $a $how]} { continue }
+        if {$how eq "values"} {
+            lappend o values [json::write array {*}[lmap v [dict get $a values] {value $v}]]
+        } else {
+            set s {}
+            dict for {k v} [dict get $a $how] { lappend s $k [value $v] }
+            lappend o $how [json::write object {*}$s]
+        }
+    }
+    return [json::write object {*}$o]
 }
 
 proc xschem_tools::sweeprun::value {v} {
@@ -138,35 +142,14 @@ proc xschem_tools::sweeprun::run {} {
     if {[catch {xschem_tools::sweep::read $swcfg} sw]} { fail $sw; return }
     if {![xschem_tools::simrun::blocks_current $simcfg "Sweep"]} { return }
     if {[catch {xschem_tools::simrun::netlist $sch} net]} { fail $net; return }
-    set views [xschem_tools::simrun::views $sim]
-    if {![llength $views]} {
-        set f [open $net]; set text [read $f]; close $f
-        start $sw $sim $simcfg $swcfg $net $text {}
-        return
-    }
-    # extracted views: klayout-tools assembles the deck once (contract sim-config.md, SIM-8); every corner's deck
-    # is that deck with its SIMCMD and SIMMODELS blocks replaced, as for a schematic netlist
-    if {[catch {xschem_tools::simrun::python_env} env]} {
-        fail "Sweep: [file tail $simcfg] binds extracted views, and $env"
-        return
-    }
     set busy 1
-    say 1 "Sweep: assembling the deck ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])…"
-    xschem_tools::simrun::spawn [file dirname $net] $env \
-        [list python3 -m klayout_tools.sim $net --config $simcfg --deck-only] \
-        [namespace code [list assembled $sw $sim $simcfg $swcfg $net]]
+    xschem_tools::simrun::deck_text $net $simcfg $sim "Sweep" [namespace code [list got_text $sw $sim $simcfg $swcfg $net]]
 }
 
-proc xschem_tools::sweeprun::assembled {sw sim simcfg swcfg net code text} {
+proc xschem_tools::sweeprun::got_text {sw sim simcfg swcfg net ok text notes} {
     variable busy 0
-    if {$code != 0} {
-        fail "Sweep: klayout-tools could not assemble the deck:\n[string trim [regsub -all -line {^error: } $text {}]]"
-        return
-    }
-    lassign [xschem_tools::simrun::deck_of $text] deck notes
-    if {![file exists $deck]} { fail "Sweep: klayout-tools gave no deck:\n$text"; return }
-    set f [open $deck]; set body [read $f]; close $f
-    start $sw $sim $simcfg $swcfg $net $body $notes
+    if {!$ok} { fail $text; return }
+    start $sw $sim $simcfg $swcfg $net $text $notes
 }
 
 # Write one deck per corner from `text` (the netlist, or klayout-tools' assembled deck) and start running them

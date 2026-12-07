@@ -185,7 +185,10 @@ proc xschem_tools::sweep::graph_vec {node} {
 # The .control block replacing SIMCMD: nested foreach over the in-loop axes; each pass sets the parameters
 # (alterparam, before reset), resets, sets the temperature and sources (after reset, which would undo them), runs
 # the analyses, writing each to `raw` (appending from the second write on), then the config's control lines.
-proc xschem_tools::sweep::loop_block {sw sim raw marker} {
+#
+# mode "opt" (tcl/opt.tcl): each pass starts with the line "* xt-opt-params", where python/xt_opt.py puts each
+# evaluation's alterparam lines; nothing is written to a raw file and no range measures are added.
+proc xschem_tools::sweep::loop_block {sw sim raw marker {mode sweep}} {
     set loop [lmap a [dict get $sw axes] {if {[dict get $a type] eq "corner"} continue; set a}]
     set out [list $marker .control "save all"]
     set indent ""
@@ -202,6 +205,7 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker} {
     foreach a $loop {
         if {[dict get $a type] eq "param"} { lappend out "${indent}alterparam [dict get $a name] = \$[dict get $var [key $a]]" }
     }
+    if {$mode eq "opt"} { lappend out "${indent}* xt-opt-params" }
     lappend out "${indent}reset"
     foreach a $loop {
         set v "\$[dict get $var [key $a]]"
@@ -213,13 +217,15 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker} {
     lappend out "${indent}echo xt-run"
     set first 1
     foreach an [dict get $sim analyses] {
-        lappend out "${indent}[xschem_tools::simcfg::analysis_line $an]" "${indent}write $raw"
+        lappend out "${indent}[xschem_tools::simcfg::analysis_line $an]"
+        if {$mode eq "opt"} { continue }
+        lappend out "${indent}write $raw"
         if {$first} { lappend out "${indent}set appendwrite"; set first 0 }
     }
     if {[dict exists $sim control]} { foreach l [dict get $sim control] { lappend out "${indent}$l" } }
     # the plotted nodes' range in each run, for the graph's y axis (xt_ measures are not shown in the table)
     set type [plot_type $sim]
-    if {$type ne {} && [dict exists $sw plot]} {
+    if {$type ne {} && [dict exists $sw plot] && $mode ne "opt"} {
         set i 0
         foreach n [dict get $sw plot] {
             set vec [spice_vec $n]
@@ -260,7 +266,11 @@ proc xschem_tools::sweep::replace_once {text old new what} {
 # The decks of a sweep: {corner deck_text raw_name} per corner. `net` is the testbench's netlist (as xschem wrote
 # it, with the SIMCMD and SIMMODELS blocks of `simcfg`), `stem` names the raw files (<stem>.<corner>.raw).
 proc xschem_tools::sweep::decks {net sweepcfg simcfg stem} {
-    set sw [read $sweepcfg]
+    decks_of [read $sweepcfg] $net $simcfg $stem "xt-sweep [file tail $sweepcfg]" sweep
+}
+
+# The same from a sweep dict `sw`; `what` starts each SIMCMD's marker comment, `mode` as in loop_block
+proc xschem_tools::sweep::decks_of {sw net simcfg stem what mode} {
     set sim [xschem_tools::simcfg::read $simcfg]
     set cmd [expanded [xschem_tools::simcfg::simcmd $simcfg]]
     set models [expanded [xschem_tools::simcfg::simmodels $simcfg]]
@@ -268,8 +278,8 @@ proc xschem_tools::sweep::decks {net sweepcfg simcfg stem} {
     foreach p [plan $sw $sim] {
         lassign $p corner runs
         set raw "$stem.$corner.raw"
-        set marker "* xt-sweep [file tail $sweepcfg] corner=$corner runs=[llength $runs]"
-        set text [replace_once $net $cmd [string trimright [loop_block $sw $sim $raw $marker] \n] SIMCMD]
+        set marker "* $what corner=$corner runs=[llength $runs]"
+        set text [replace_once $net $cmd [string trimright [loop_block $sw $sim $raw $marker $mode] \n] SIMCMD]
         set text [replace_once $text $models [expanded [xschem_tools::simcfg::simmodels $simcfg $corner]] SIMMODELS]
         lappend out $corner $text $raw
     }

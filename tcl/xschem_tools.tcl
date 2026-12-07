@@ -14,12 +14,13 @@ source [file join $::xschem_tools::dir sweep.tcl]
 source [file join $::xschem_tools::dir sweeprun.tcl]
 source [file join $::xschem_tools::dir gmid.tcl]
 source [file join $::xschem_tools::dir pvt.tcl]
+source [file join $::xschem_tools::dir opt.tcl]
 
 if {![info exists ::has_x]} {return}
 
 # Simulation menu: the simulation-command dialog, Simulate extracted views (tcl/simrun.tcl), Sweep
-# (tcl/sweeprun.tcl), gm/ID (tcl/gmid.tcl) and PVT results (tcl/pvt.tcl), in the main window now and in windows opened later (tcl/keys.tcl
-# calls this as xschem sets them up).
+# (tcl/sweeprun.tcl), gm/ID (tcl/gmid.tcl), PVT results (tcl/pvt.tcl) and Optimize (tcl/opt.tcl), in the main
+# window now and in windows opened later (tcl/keys.tcl calls this as xschem sets them up).
 proc xschem_tools::add_menus {{top .}} {
     set m [expr {$top eq "." ? "" : $top}].menubar.simulation
     if {![winfo exists $m] || ![catch {$m index "Simulation command…"}]} { return }
@@ -30,7 +31,8 @@ proc xschem_tools::add_menus {{top .}} {
     set acc [expr {[xschem_tools::keys::mode] eq "none" ? "" : "Ctrl+Shift+G"}]
     $m insert 3 command -label "gm/ID of selected transistor" -command xschem_tools::gmid::show -accelerator $acc
     $m insert 4 command -label "Open PVT results…" -command xschem_tools::pvt::open_results
-    $m insert 5 separator
+    $m insert 5 command -label "Optimize…" -command xschem_tools::opt::dialog
+    $m insert 6 separator
     # Layout menu, before Help: cross-probing with KLayout (tcl/layout.tcl)
     set bar [expr {$top eq "." ? "" : $top}].menubar
     if {![winfo exists $bar.xt_layout]} {

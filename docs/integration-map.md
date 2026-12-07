@@ -1,6 +1,6 @@
 # Integration map: PVT, Monte Carlo, gm/ID and optimization around xschem-tools
 
-Status: draft, 2026-12-06; phases 1–5 built 2026-12-07 (§5.1–5.4). A planning document, not a contract. Anything
+Status: draft, 2026-12-06; phases 1–6 built 2026-12-07 (§5.1–5.5); the user guide is [guide.md](guide.md). A planning document, not a contract. Anything
 here that crosses into klayout-tools is a *proposal* to be made there (see [CLAUDE.md](../CLAUDE.md) and
 [contract/README.md](../contract/README.md)).
 
@@ -18,7 +18,7 @@ Tools"), so nothing needs installing to try them.
 | [pygmid](https://github.com/dreoilin/pygmid) | gm/ID lookup tables (Murmann starter kit port), techsweep | Apache-2.0 | Repo active 2026-05; last PyPI release 2024-07 | Tables for an in-schematic gm/ID readout |
 | [iic-jku/analog-circuit-design](https://github.com/iic-jku/analog-circuit-design) | Course: SG13G2 gm/ID notebooks driven by xschem testbenches | Apache-2.0 | Very active (340★) | Reference `.mat` table layout; PDKs ship `libs.tech/pygmid/techsweep_*.py` in that layout (seen for asap7; check sky130A / sg13g2) |
 | [medwatt/gmid](https://github.com/medwatt/gmid) | Another gm/ID table generator + plotting | Apache-2.0 | Active | Alternative to pygmid |
-| [PyOPUS](https://codeberg.org/arpadbuermen/PyOPUS) (PyPI 0.17, 2026-12-04) | Optimizers (Nelder-Mead, Hooke-Jeeves, PSADE, MADS…), corner-aware design evaluation; ngspice, Xyce, VACASK | GPL-3.0 (check) | Active | The optimization engine to drive, not reimplement |
+| [PyOPUS](https://codeberg.org/arpadbuermen/PyOPUS) (PyPI 0.17, 2026-12-04) | Optimizers (Nelder-Mead, Hooke-Jeeves, PSADE, MADS…), corner-aware design evaluation; ngspice, Xyce, VACASK | AGPL-3.0-or-later (0.14 in the container, checked 2026-12-07) | Active | The optimization engine to drive, not reimplement |
 | [VACASK](https://codeberg.org/arpadbuermen/VACASK) | Verilog-A (OSDI) simulator, faster than ngspice on the authors' benchmarks | GPL (check) | Active (pushed 2026-12-03) | Optional backend via Chipify / PyOPUS; no native sky130 model dir yet |
 | [spicelib](https://github.com/nunobrum/spicelib) (1.6.4) | Run sims, edit netlists, read/write raw files; LTspice-born | GPL-3.0 | Active | Raw-file reading in any Python helper |
 | [PySpice](https://github.com/PySpice-org/PySpice) / [InSpice](https://github.com/insim-ai/InSpice) | Python circuit API over libngspice | GPL-3.0 / AGPL-3.0 on GitHub but GPL-3.0+ on PyPI | PySpice: no release since 2021. InSpice: active | Not needed: we already have netlists |
@@ -26,7 +26,8 @@ Tools"), so nothing needs installing to try them.
 | [AnalogCoder](https://github.com/laiyao1/AnalogCoder), [EEsizer](https://github.com/eelab-dev/EEsizer), [SPICEPilot](https://github.com/ACADLab/SPICEPilot), [AnalogSAGE](https://github.com/xz-group/AnalogSAGE) | LLM sizing / netlist agents | MIT, MIT, MIT, **none** | Research code | Out of scope. AnalogSAGE has no license, so it can't be reused |
 
 Licensing: this repo stays Tcl and runs these tools as **separate processes** (`exec`, file and JSON handoff).
-It never imports or links them, so their GPL/AGPL terms don't reach this repo. Keep it that way.
+The Tcl never imports or links them. The Python helpers may: `python/xt_opt.py` imports PyOPUS
+(AGPL-3.0-or-later), which the user accepted on 2026-12-07.
 
 ## 2. The shape
 
@@ -132,12 +133,14 @@ option, not planned work.
 * One small Python helper (`exec python3 -I helper.py <table> <query-json>`, answering in JSON). This repo's
   first Python, so it needs its own tests and no import-time dependency on the add-on.
 
-### L4: optimization (later)
+### L4: optimization (built, §5.5)
 
-* `<tb>.sweep.json` gains `variables` (instance attribute → range, for example `M1:W 1u..20u`) and `objectives`.
-* Export a PyOPUS problem (design variables, measures, corners from L2's conditions) and run it out of process.
-  Write the best point back with `xschem setprop`, as one undoable step.
-* Corners in the loop are what make an optimizer's result usable. PyOPUS already evaluates designs across corners.
+* Planned: `<tb>.sweep.json` gains `variables` and `objectives`. Built instead: its own `<tb>.opt.json`
+  (variables are `.param`s, conditions as sweep rows, goals), since a sweep and an optimization are run
+  separately.
+* PyOPUS runs out of process (`python/xt_opt.py`); the best point is written back with `xschem setprop` as one
+  undoable step.
+* Corners in the loop are what make an optimizer's result usable: every goal is judged on its worst case.
 
 ### L5: post-layout across corners (where the two repos meet)
 
@@ -311,6 +314,29 @@ Found: the options must be passed as `--temps=-40,125`. argparse takes `--temps 
 and exits 2, and that is the form `pvt-results.md` and klayout-tools' guide show (reported to klayout-tools,
 docs/proposals/contract-0.8.0-verify.md).
 
+### 5.5 Phase 6 (optimization), built 2026-12-07
+
+`tcl/opt.tcl` (dialog, runs, result, Apply) and `python/xt_opt.py` (PyOPUS: Hooke-Jeeves, BoxComplex, PSADE).
+Variables are `.param`s of the testbench, read from `code_shown.sym` `.param` lines or `param.sym` values; the
+decks are the sweep's (`sweep.tcl`'s loop in an "opt" mode: a `* xt-opt-params` line before each `reset`, no
+raw writes). Cost: objectives relative to their start, limits as 100 × relative violation, 1e6 for a missing
+measurement, all on the worst case over the conditions. Checked: the inverter's `wn` back to 2 from a `tpd_hl`
+target (45 candidates, 29 s); a divider's known answers with all three methods and over two corners.
+
+Found:
+
+* **Model loading dominates.** sky130A's models take about 13 s to load and a candidate under one; running
+  `ngspice -b` per candidate made a 60-candidate run take over 10 minutes. The helper now keeps one ngspice per
+  corner (`ngspice -p` on the netlist, the control block sent through stdin per candidate, ending with an
+  `echo` tag). `alterparam` + `reset` in pipe mode gives the same numbers as batch runs.
+* Reading ngspice with `select()` on Python's line-buffered pipe misses lines already buffered and hangs; the
+  helper reads it with a thread and a queue.
+* PyOPUS 0.14's `HookeJeeves` wants a scalar `step0`; an array fails ("setting an array element with a
+  sequence"). PyOPUS comes through `PYTHONPATH` (`/foss/tools/pyopus`), so the helper runs with
+  `python3 -P -s`, not `-I`.
+* A helper whose stdout xschem has closed (Stop) gets `BrokenPipeError`: it then saves "stopped" with the best
+  point instead of failing.
+
 ## 6. Suggested order
 
 | Phase | Deliverable | Depends on |
@@ -320,7 +346,7 @@ docs/proposals/contract-0.8.0-verify.md).
 | 3 | gm/ID readout and sizing helper | techsweep tables |
 | 4 | Show SIM-7 batch results in xschem (results table, click to waveform) | a SIM-7 results format in the contract (§4.1) |
 | 5 | Post-layout corners in the L1 loop | SIM-8 in klayout-tools |
-| 6 | PyOPUS optimization; Chipify / CACE export only if needed | phase 2 |
+| 6 | PyOPUS optimization (built); Chipify / CACE export only if needed | phase 2 |
 
 Decided 2026-12-06: interactive sweeps here, batch PVT in klayout-tools' SIM-7 (§4.1). Phase 2 may add the
 external measure window (§2a) once the xschem side works.

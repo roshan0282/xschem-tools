@@ -204,6 +204,37 @@ proc xschem_tools::simrun::extracted {} {
         [namespace code [list assembled $cfg $d]]
 }
 
+# The deck to run for the netlist `net` under the config dict `sim` (file `simcfg`): the netlist itself when every
+# cell is its schematic, else klayout-tools' assembled deck (--deck-only, in the background). Calls
+# `done ok text notes`: ok 1 with the deck's text and klayout-tools' notes, ok 0 with the reason in text. `what`
+# names the caller in messages.
+proc xschem_tools::simrun::deck_text {net simcfg sim what done} {
+    set views [views $sim]
+    if {![llength $views]} {
+        set f [open $net]; set text [read $f]; close $f
+        after 0 [list {*}$done 1 $text {}]
+        return
+    }
+    if {[catch {python_env} env]} {
+        after 0 [list {*}$done 0 "$what: [file tail $simcfg] binds extracted views, and $env" {}]
+        return
+    }
+    say 1 "$what: assembling the deck ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])…"
+    spawn [file dirname $net] $env [list python3 -m klayout_tools.sim $net --config $simcfg --deck-only] \
+        [namespace code [list deck_assembled $what $done]]
+}
+
+proc xschem_tools::simrun::deck_assembled {what done code text} {
+    if {$code != 0} {
+        {*}$done 0 "$what: klayout-tools could not assemble the deck:\n[string trim [regsub -all -line {^error: } $text {}]]" {}
+        return
+    }
+    lassign [deck_of $text] deck notes
+    if {![file exists $deck]} { {*}$done 0 "$what: klayout-tools gave no deck:\n$text" {}; return }
+    set f [open $deck]; set body [read $f]; close $f
+    {*}$done 1 $body $notes
+}
+
 # 2. the deck is written: run ngspice on it in its folder
 proc xschem_tools::simrun::assembled {cfg d code text} {
     if {$code != 0} {
