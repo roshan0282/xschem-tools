@@ -1,0 +1,22 @@
+v {xschem version=3.4.8RC file_version=1.2}
+G {}
+K {type=vsource
+lvs_ignore=open
+format="tcleval(@name @pinlist [if \{[string trim \{ @dc \}] ne \{\}\} \{return \{dc @dc \}\}] [if \{[string trim \{ @ac \}] ne \{\}\} \{return \{ac @ac \}\}] exp(@v1 @v2 @td1 @tau1 @td2 @tau2 ))"
+template="name=V1 dc=\\"\\" ac=\\"\\" v1=0 v2=1.8 td1=1n tau1=1n td2=10n tau2=1n lvs_ignore=open"
+}
+V {}
+S {}
+E {}
+L 4 0 -30 0 -15 {}
+L 4 0 15 0 30 {}
+A 4 0 0 15 270 360 {}
+B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}
+B 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}
+L 4 2.5 -22.5 7.5 -22.5 {}
+L 4 5 -25 5 -20 {}
+P 4 6 -9 6 -6 6 -5 0 -3 -3 0 -5 9 -6 {}
+T {@name} 20 -18.75 0 0 0.2 0.2 {}
+T {exp(@v1 @v2 @td1 @tau1 @td2 @tau2 )} 20 6.25 0 0 0.15 0.15 {}
+T {@#0:net_name} 10 -28.75 0 0 0.15 0.15 {layer=15 hide=instance}
+T {@#1:net_name} 10 20 0 0 0.15 0.15 {layer=15 hide=instance}

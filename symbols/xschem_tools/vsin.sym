@@ -1,0 +1,22 @@
+v {xschem version=3.4.8RC file_version=1.2}
+G {}
+K {type=vsource
+lvs_ignore=open
+format="tcleval(@name @pinlist [if \{[string trim \{ @dc \}] ne \{\}\} \{return \{dc @dc \}\}] [if \{[string trim \{ @ac \}] ne \{\}\} \{return \{ac @ac \}\}] sin(@vo @va @freq @td @theta @phase ))"
+template="name=V1 dc=\\"\\" ac=\\"\\" vo=0.9 va=0.9 freq=1meg td=0 theta=0 phase=0 lvs_ignore=open"
+}
+V {}
+S {}
+E {}
+L 4 0 -30 0 -15 {}
+L 4 0 15 0 30 {}
+A 4 0 0 15 270 360 {}
+B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}
+B 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}
+L 4 2.5 -22.5 7.5 -22.5 {}
+L 4 5 -25 5 -20 {}
+P 4 10 -9 0 -7 -4 -5 -6 -3 -4 -1 0 1 4 3 6 5 4 7 0 9 -4 {}
+T {@name} 20 -18.75 0 0 0.2 0.2 {}
+T {sin(@vo @va @freq @td @theta @phase )} 20 6.25 0 0 0.15 0.15 {}
+T {@#0:net_name} 10 -28.75 0 0 0.15 0.15 {layer=15 hide=instance}
+T {@#1:net_name} 10 20 0 0 0.15 0.15 {layer=15 hide=instance}
