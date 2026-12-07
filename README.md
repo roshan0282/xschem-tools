@@ -40,8 +40,9 @@ xschem top.sch &
   warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
   `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
 * **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…**, **Simulate
-  extracted views** and **Sweep (.step)…**. Cross-probing also needs KLayout running with klayout-tools and the
-  layout linked to the schematic; **Layout > Check KLayout connection** tells you whether it is listening.
+  extracted views**, **Sweep (.step)…** and **gm/ID of selected transistor**. Cross-probing also needs KLayout
+  running with klayout-tools and the layout linked to the schematic; **Layout > Check KLayout connection** tells
+  you whether it is listening.
 
 ## Hotkeys
 
@@ -65,6 +66,7 @@ set xschem_tools_keys ltspice   ;# or free (the default), or none
 | Ctrl+Y | Redo | free |
 | Ctrl+Shift+D | Simulation command dialog | free |
 | Ctrl+Shift+L | Show the selection in the layout (KLayout) | free |
+| Ctrl+Shift+G | gm/ID of the selected transistor (after an op run) | free |
 | R, C, L, D, G | Place a resistor, capacitor, inductor, diode, ground (`devices/`) | ltspice |
 | A | Simulation command dialog | ltspice |
 | Ctrl+E | Mirror | ltspice |
@@ -180,6 +182,29 @@ background. Then:
 Monte Carlo, post-layout (extracted) sweeps and batch PVT runs are not in this dialog: see
 [docs/integration-map.md](docs/integration-map.md).
 
+## gm/ID
+
+After an operating-point run, select a transistor and use **Simulation > gm/ID of selected transistor**
+(Ctrl+Shift+G). The add-on reads its terminal voltages from the op results, also inside a subcircuit (ports map to
+the testbench's nets), and looks them up in a gm/ID table: gm/ID and the inversion level, fT, gm/gds, VT and the
+drain current the table predicts for the device's W. **Size…** goes the other way: give gm/ID, the drain current,
+L and the bias, and it computes W, VGS and the number of fingers. **Apply** writes W, L and the fingers to the
+instance as one undo step; run the op again to check.
+
+![gm/ID of a transistor](docs/img/gmid-readout.png)
+![Sizing it for gm/ID 12 and 20 uA](docs/img/gmid-size.png)
+
+Tables are pygmid techsweep files named after the device's model, `<model>.mat` (`sg13_lv_nmos.mat`), found in
+`$XT_GMID_DIR` (colon separated), the testbench's `gmid/` folder, or `/foss/examples/analog-course/gmid`, where
+IIC-OSIC-TOOLS ships IHP's (lv and hv, nmos and pmos). sky130A and gf180mcuD have none: make them once with
+`python3 -m pygmid --mode sweep --config <file>`. A table holds one device of a reference width (IHP's: 5 µm);
+current per µm is the table's only for fingers of that width, so the readout warns when the device's finger width
+(W/ng) is far from it, and Size… picks fingers close to it. On IHP's tables the predicted drain current matches
+ngspice within 1% at the reference finger width; at 1 µm fingers it is 14% off.
+
+The lookups run in `python/xt_gmid.py` (pygmid, numpy), started as a separate process for each request
+(about a second).
+
 ## Tests
 
 ```sh
@@ -190,6 +215,7 @@ tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xsch
 tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=<dir> saves screenshots)
 tests/test_simrun.sh           # Simulate extracted views: klayout-tools' deck and ngspice, in xschem under Xvfb
 tests/test_sweep.sh            # sweeps: the file, the ngspice loop, and a run in xschem under Xvfb (SHOTS=<dir>)
+tests/test_gmid.sh             # gm/ID: the helper against ngspice, readout and sizing in xschem (IHP, SHOTS=<dir>)
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
 ```

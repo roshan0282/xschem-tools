@@ -267,6 +267,22 @@ Consequences for phase 2:
 * Monte Carlo on IHP fits in the same loop: a `_stat` section, `setseed`, N passes of `reset`.
 * The wave lines are generated per dataset, with the run's values as the alias, to get LTspice's step legend.
 
+### 5.2 Phase 3 (gm/ID), built 2026-12-07
+
+`tcl/gmid.tcl` and `python/xt_gmid.py`, the repo's first Python (a separate process per request, `python3 -I`,
+JSON in and out; it imports only pygmid and numpy). Checked on IHP sg13_lv_nmos/pmos with the course tables:
+
+* Bias comes from the op raw file through `xschem resolved_net` (ports map up to the testbench's nodes; ground is
+  not in the raw file and reads as 0 V). PMOS tables hold magnitudes (VSG, VSD, VBS).
+* The table is exact at its reference finger width: ID 183.9 µA from the table and from ngspice for W = 5 µm, and
+  for W = 10 µm in 2 fingers. One finger of 10 µm is 10% off, 1 µm is 14% off: IHP's `w` is the total width over
+  `ng` fingers, and current per µm depends on the finger width. The readout warns past 20% difference; sizing picks
+  `ng = round(W / W_table)`.
+* `xschem descend` into a modified schematic waits on a save dialog: the test saves first.
+
+Not done: sky130A and gf180mcuD tables (a techsweep config per PDK for pygmid's sweep mode, run once into a
+project-level cache), and a gm/ID chart (gm/ID vs. fT, ID/W) next to the readout.
+
 ## 6. Suggested order
 
 | Phase | Deliverable | Depends on |

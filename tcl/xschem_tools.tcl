@@ -12,12 +12,13 @@ source [file join $::xschem_tools::dir layout.tcl]
 source [file join $::xschem_tools::dir simrun.tcl]
 source [file join $::xschem_tools::dir sweep.tcl]
 source [file join $::xschem_tools::dir sweeprun.tcl]
+source [file join $::xschem_tools::dir gmid.tcl]
 
 if {![info exists ::has_x]} {return}
 
-# Simulation menu: the simulation-command dialog, Simulate extracted views (tcl/simrun.tcl) and Sweep
-# (tcl/sweeprun.tcl), in the main window now and in windows opened later (tcl/keys.tcl calls this as xschem sets
-# them up).
+# Simulation menu: the simulation-command dialog, Simulate extracted views (tcl/simrun.tcl), Sweep
+# (tcl/sweeprun.tcl) and gm/ID (tcl/gmid.tcl), in the main window now and in windows opened later (tcl/keys.tcl
+# calls this as xschem sets them up).
 proc xschem_tools::add_menus {{top .}} {
     set m [expr {$top eq "." ? "" : $top}].menubar.simulation
     if {![winfo exists $m] || ![catch {$m index "Simulation command…"}]} { return }
@@ -25,7 +26,9 @@ proc xschem_tools::add_menus {{top .}} {
     $m insert 0 command -label "Simulation command…" -command xschem_tools::simdlg::open -accelerator $acc
     $m insert 1 command -label "Simulate extracted views" -command xschem_tools::simrun::extracted
     $m insert 2 command -label "Sweep (.step)…" -command xschem_tools::sweeprun::dialog
-    $m insert 3 separator
+    set acc [expr {[xschem_tools::keys::mode] eq "none" ? "" : "Ctrl+Shift+G"}]
+    $m insert 3 command -label "gm/ID of selected transistor" -command xschem_tools::gmid::show -accelerator $acc
+    $m insert 4 separator
     # Layout menu, before Help: cross-probing with KLayout (tcl/layout.tcl)
     set bar [expr {$top eq "." ? "" : $top}].menubar
     if {![winfo exists $bar.xt_layout]} {

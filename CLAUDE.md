@@ -13,8 +13,9 @@ contract changed in klayout-tools and needs copying here, or `contract/` was edi
 
 ## Rules
 
-- **Tcl only, loaded through an xschemrc** (`tcl_files` or `source`). Never patch xschem, never edit files
-  under xschem's install (`/foss/tools/xschem`), and never redefine xschem's own procedures
+- **The add-on is Tcl, loaded through an xschemrc** (`tcl_files` or `source`). Helpers may run as separate
+  processes (`python/`, run with `python3 -I`, JSON in and out); xschem never loads them. Never patch xschem,
+  never edit files under xschem's install (`/foss/tools/xschem`), and never redefine xschem's own procedures
   (`xschem_server`, `xschem_getdata`, ...) or change what its subcommands answer. klayout-tools talks to xschem's
   Tcl server and depends on those answers (`contract/messages.md`, section 1).
 - **Verify xschem subcommand syntax; don't guess.** Before using `xschem setprop`, `getprop`, instance

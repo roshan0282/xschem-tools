@@ -1,7 +1,7 @@
 # xschem-tools: LTspice-style hotkeys. Set before the hook in an xschemrc:
 #
 #   set xschem_tools_keys free      ;# default: only keys xschem leaves unused (F2-F9, Shift-F9, Ctrl-R, Ctrl-Y,
-#                                   ;#   Ctrl-Shift-D, Ctrl-Shift-L)
+#                                   ;#   Ctrl-Shift-D, Ctrl-Shift-L, Ctrl-Shift-G)
 #   set xschem_tools_keys ltspice   ;# also R C L D G A, Ctrl-E, Ctrl-Z, which replace xschem's own keys
 #   set xschem_tools_keys none      ;# no keys
 #
@@ -27,6 +27,7 @@ namespace eval xschem_tools::keys {
         free {
             Control-Shift-D {xschem_tools::simdlg::open}
             Control-Shift-L {xschem_tools::layout::show_selection}
+            Control-Shift-G {xschem_tools::gmid::show}
         }
         ltspice {
             Key-r {xschem_tools::keys::place devices/res.sym}
@@ -43,6 +44,7 @@ namespace eval xschem_tools::keys {
         F6 "Copy (duplicate)"  F7 Move  F8 "Move, stretching wires (drag)"  F9 Undo  Shift-F9 Redo
         Control-r Rotate  Control-y Redo  Control-Shift-D "Simulation command dialog"
         Control-Shift-L "Show the selection in the layout (KLayout)"
+        Control-Shift-G "gm/ID of the selected transistor (after an op run)"
         Key-r "Place a resistor"  Key-c "Place a capacitor"  Key-l "Place an inductor"  Key-d "Place a diode"
         Key-g "Place ground"  Key-a "Simulation command dialog"  Control-e "Mirror"  Control-z Undo
     }

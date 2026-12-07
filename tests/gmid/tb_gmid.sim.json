@@ -1,0 +1,18 @@
+{
+  "version": "0.7.1",
+  "models": {
+    "pdk": "ihp-sg13g2",
+    "corner": "tt",
+    "temperature": 27
+  },
+  "analyses": [
+    {
+      "type": "op"
+    }
+  ],
+  "control": [
+    "print @n.xm3.nsg13_lv_nmos[ids]",
+    "print @n.x1.xm1.nsg13_lv_nmos[ids]",
+    "print @n.x1.xm2.nsg13_lv_pmos[ids]"
+  ]
+}
