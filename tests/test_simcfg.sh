@@ -24,6 +24,35 @@ sed -i 's/"corner": "tt"/"corner": "ff"/' "$work/tb_inv.sim.json"
 check "status: stale after the config changes" \
   "[ \"\$(tcl 'puts [xschem_tools::simcfg::status $work/tb_inv.sim.json {$old}]')\" = stale ]"
 
+# SIMMODELS for gf180mcuD and ihp-sg13g2 loads every device family: expanded as tcleval would, with a FET,
+# resistor, capacitor and diode, run in ngspice without any .spiceinit. The analyses' .control block comes first,
+# so IHP's pre_osdi block works wherever xschem puts SIMMODELS.
+if command -v ngspice >/dev/null && [ -d "${PDK_ROOT:-/foss/pdks}/ihp-sg13g2" ]; then
+  declare -A dev
+  dev[gf180mcuD]='XM1 d g 0 0 nfet_03v3 L=0.28u W=1u nf=1 m=1
+XR1 d r 0 ppolyf_u_1k r_width=1e-6 r_length=10e-6 m=1
+XC1 r 0 cap_mim_2f0_m2m3_noshield c_width=10e-6 c_length=10e-6 m=1
+D1 0 r diode_nd2ps_03v3 area=1e-12 pj=4e-6 m=1'
+  dev[ihp-sg13g2]='XM1 d g 0 0 sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XR1 d r 0 rppd w=0.5e-6 l=5e-6 m=1 b=0
+XC1 r 0 cap_cmim w=5e-6 l=5e-6 m=1
+XD1 0 r dantenna l=780n w=780n'
+  for pdk in gf180mcuD ihp-sg13g2; do
+    d=$work/run_$pdk; mkdir -p "$d"
+    printf '{"version": "0.6.0", "models": {"pdk": "%s", "corner": "ss"}, "analyses": [{"type": "op"}]}\n' "$pdk" > "$d/tb.sim.json"
+    { echo "* $pdk"; echo ".control"; echo "op"; echo "print i(V1)"; echo ".endc"
+      PDK_ROOT=${PDK_ROOT:-/foss/pdks} tcl "set env(PDK_ROOT) \$::env(PDK_ROOT)
+        set v [xschem_tools::simcfg::simmodels $d/tb.sim.json]
+        puts [subst -nobackslashes -nocommands [string range \$v 8 end-1]]"
+      echo "V1 d 0 1"; echo "V2 g 0 0.8"; echo "${dev[$pdk]}"; echo ".end"; } > "$d/t.spice"
+    (cd "$d" && HOME=$d SPICE_USERINIT_DIR=$d ngspice -b t.spice > "$d/ng.log" 2>&1)
+    check "$pdk: SIMMODELS loads FET, resistor, capacitor and diode models" \
+      "grep -q '^i(v1) = ' '$d/ng.log' && ! grep -qi 'error' '$d/ng.log'"
+  done
+else
+  echo "skip ngspice model checks (no ngspice or no ihp-sg13g2)"
+fi
+
 if ! command -v xschem >/dev/null || ! command -v ngspice >/dev/null; then
   echo "skip xschem and ngspice parts"; exit $fail
 fi

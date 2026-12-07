@@ -16,13 +16,47 @@ namespace eval xschem_tools::simcfg {
     variable KEYS {version default cells instances layouts substrate views models analyses output control}
     variable VIEWS {schematic devices rc c cc}
     variable CORNERS {tt ss ff sf fs}
-    # per PDK: includes, model library, section per corner (contract/sim-config.md, Models; from klayout-tools'
-    # PVT tables)
+    # per PDK, in the order written (contract/sim-config.md, Models): osdi files (one .control block of pre_osdi),
+    # include files, then lib: one {file {corner section ...}} per device family. Paths under $PDK_ROOT/<pdk>/.
+    # tests/tcl/pdk_table.tcl checks this against the contract's table.
     variable PDKS {
-        sky130A   {includes {} lib libs.tech/ngspice/sky130.lib.spice
-                   sections {tt tt ss ss ff ff sf sf fs fs}}
-        gf180mcuD {includes {libs.tech/ngspice/design.ngspice} lib libs.tech/ngspice/sm141064.ngspice
-                   sections {tt typical ss ss ff ff sf sf fs fs}}
+        sky130A {
+            osdi {}
+            include {}
+            lib {
+                {libs.tech/ngspice/sky130.lib.spice {tt tt ss ss ff ff sf sf fs fs}}
+            }
+        }
+        gf180mcuD {
+            osdi {}
+            include {libs.tech/ngspice/design.ngspice}
+            lib {
+                {libs.tech/ngspice/sm141064.ngspice {tt typical ss ss ff ff sf sf fs fs}}
+                {libs.tech/ngspice/sm141064.ngspice {tt bjt_typical ss bjt_ss ff bjt_ff sf bjt_typical fs bjt_typical}}
+                {libs.tech/ngspice/sm141064.ngspice {tt diode_typical ss diode_ss ff diode_ff sf diode_typical fs diode_typical}}
+                {libs.tech/ngspice/sm141064.ngspice {tt res_typical ss res_typical ff res_typical sf res_typical fs res_typical}}
+                {libs.tech/ngspice/sm141064.ngspice {tt mimcap_typical ss mimcap_typical ff mimcap_typical sf mimcap_typical fs mimcap_typical}}
+                {libs.tech/ngspice/sm141064.ngspice {tt moscap_typical ss moscap_typical ff moscap_typical sf moscap_typical fs moscap_typical}}
+            }
+        }
+        ihp-sg13g2 {
+            osdi {libs.tech/ngspice/osdi/psp103.osdi
+                  libs.tech/ngspice/osdi/psp103_nqs.osdi
+                  libs.tech/ngspice/osdi/r3_cmc.osdi
+                  libs.tech/ngspice/osdi/mosvar.osdi
+                  libs.tech/ngspice/osdi/cap_cmomi.osdi
+                  libs.tech/ngspice/osdi/cap_cmomf.osdi}
+            include {}
+            lib {
+                {libs.tech/ngspice/models/cornerMOSlv.lib {tt mos_tt ss mos_ss ff mos_ff sf mos_sf fs mos_fs}}
+                {libs.tech/ngspice/models/cornerMOShv.lib {tt mos_tt ss mos_ss ff mos_ff sf mos_sf fs mos_fs}}
+                {libs.tech/ngspice/models/cornerHBT.lib {tt hbt_typ ss hbt_typ ff hbt_typ sf hbt_typ fs hbt_typ}}
+                {libs.tech/ngspice/models/cornerRES.lib {tt res_typ ss res_typ ff res_typ sf res_typ fs res_typ}}
+                {libs.tech/ngspice/models/cornerCAP.lib {tt cap_typ ss cap_typ ff cap_typ sf cap_typ fs cap_typ}}
+                {libs.tech/ngspice/models/cornerDIO.lib {tt dio_tt ss dio_ss ff dio_ff sf dio_tt fs dio_tt}}
+                {libs.tech/ngspice/models/cornerMOSCAP.lib {tt moscap_tt ss moscap_tt ff moscap_tt sf moscap_tt fs moscap_tt}}
+            }
+        }
     }
     variable FIELDS {
         op    {required {} optional {}}
@@ -212,8 +246,18 @@ proc xschem_tools::simcfg::simmodels {cfg} {
     set p [dict get $PDKS $pdk]
     set root "\$::env(PDK_ROOT)/$pdk"
     set out [list [marker $cfg]]
-    foreach inc [dict get $p includes] { lappend out ".include $root/$inc" }
-    lappend out ".lib $root/[dict get $p lib] [dict get [dict get $p sections] [dict get $m corner]]"
+    set corner [dict get $m corner]
+    if {[llength [dict get $p osdi]]} {
+        # compiled models (ihp-sg13g2): loaded before ngspice reads the netlist
+        lappend out .control
+        foreach o [dict get $p osdi] { lappend out "pre_osdi $root/$o" }
+        lappend out .endc
+    }
+    foreach inc [dict get $p include] { lappend out ".include $root/$inc" }
+    foreach lib [dict get $p lib] {
+        lassign $lib file sections
+        lappend out ".lib $root/$file [dict get $sections $corner]"
+    }
     if {[dict exists $m includes]} {
         foreach inc [dict get $m includes] {
             lappend out ".include [file normalize [file join [file dirname [file normalize $cfg]] $inc]]"
