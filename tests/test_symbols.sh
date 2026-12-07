@@ -30,7 +30,10 @@ expect_line "V4 n4 0 dc 0.9 pulse(0 1.8 0 1n 1n 5n 10n )"
 expect_line "I5 0 n5 pulse(0 1u 0 1n 1n 5n 10n )"
 expect_line "V9 n9 0 ac 1 pulse(0 1.8 0 1n 1n 5n 10n )"
 
-(cd "$work/sim" && ngspice -b tb_stimulus.spice >"$work/ng.log" 2>&1)
+# No PDK models here: an empty user-init folder keeps the container's PDK .spiceinit out (IHP's loads OSDI files
+# from $PDK_ROOT/$PDK, which fail with PDK=sky130A or gf180mcuD).
+mkdir -p "$work/init"
+(cd "$work/sim" && SPICE_USERINIT_DIR="$work/init" ngspice -b tb_stimulus.spice >"$work/ng.log" 2>&1)
 val() { awk -v k="$1" '$1==k && $2=="=" {print $3; exit}' "$work/ng.log"; }
 near() { python3 -c "import sys; a,b,t=map(float,sys.argv[1:]); sys.exit(abs(a-b)>t)" "${1:-nan}" "$2" "$3"; }
 check "ngspice: no errors" "! grep -qi 'error' '$work/ng.log'"

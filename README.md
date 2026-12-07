@@ -39,9 +39,9 @@ xschem top.sch &
 * **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally, with no
   warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
   `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
-* **Check it loaded:** xschem has a **Layout** menu and **Simulation > Simulation command…**. Cross-probing
-  also needs KLayout running with klayout-tools and the layout linked to the schematic; **Layout > Check KLayout
-  connection** tells you whether it is listening.
+* **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…** and **Simulate
+  extracted views**. Cross-probing also needs KLayout running with klayout-tools and the layout linked to the
+  schematic; **Layout > Check KLayout connection** tells you whether it is listening.
 
 ## Hotkeys
 
@@ -132,6 +132,25 @@ xschem_tools::simcfg::apply          ;# reads <name>.sim.json, places or updates
 
 ![The inverter testbench after apply](docs/img/sim-blocks.png)
 
+### Extracted views
+
+A config can bind a cell to its layout's kpex netlist instead of its schematic: `"cells": {"inv": "rc"}` (or
+`c`, `cc`, `devices`; see [contract/sim-config.md](contract/sim-config.md), Netlist source), with `"layouts":
+{"inv": "inv.gds"}`. The kpex netlists come from KLayout (**Verify > Extract parasitics**) and sit in
+`inv.gds.kt/pex/`. **Simulation > Simulate extracted views** then:
+
+1. regenerates SIMCMD and SIMMODELS if they are older than the config (it asks first),
+2. netlists the testbench into xschem's netlist folder, as Simulate does,
+3. has klayout-tools assemble the deck (`python3 -m klayout_tools.sim <netlist> --config <name>.sim.json
+   --deck-only`): the netlist with each bound cell replaced by its extracted netlist, in `<netlist>.kt/`,
+4. runs `ngspice -b` on that deck in its folder, keeping ngspice's output next to it (`<deck>.log`),
+5. loads the raw file into xschem (the first tran, ac or dc plot; an op-only run is annotated on the schematic).
+
+Every step runs in the background. The status bar shows progress, then the `meas` results and any klayout-tools
+note, such as an extracted netlist that is older than its layout. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
+`~/.klayout/salt/klayout-tools/python` or `/foss/designs/klayout-tools/python`. A config with only schematic views
+is refused: use xschem's own **Simulate**, which this leaves untouched.
+
 ## Tests
 
 ```sh
@@ -140,6 +159,7 @@ tests/test_hook.sh             # hook-xschemrc.sh
 tests/test_symbols.sh          # the stimulus symbols, netlisted by xschem and run in ngspice
 tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xschem and simulated
 tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=<dir> saves screenshots)
+tests/test_simrun.sh           # Simulate extracted views: klayout-tools' deck and ngspice, in xschem under Xvfb
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
 ```

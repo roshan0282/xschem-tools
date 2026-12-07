@@ -9,17 +9,19 @@ source [file join $::xschem_tools::dir simcfg.tcl]
 source [file join $::xschem_tools::dir simdlg.tcl]
 if {![namespace exists xschem_tools::keys]} { source [file join $::xschem_tools::dir keys.tcl] }
 source [file join $::xschem_tools::dir layout.tcl]
+source [file join $::xschem_tools::dir simrun.tcl]
 
 if {![info exists ::has_x]} {return}
 
-# Simulation menu: the simulation-command dialog, in the main window now and in windows opened later (tcl/keys.tcl
-# calls this as xschem sets them up).
+# Simulation menu: the simulation-command dialog and Simulate extracted views (tcl/simrun.tcl), in the main window
+# now and in windows opened later (tcl/keys.tcl calls this as xschem sets them up).
 proc xschem_tools::add_menus {{top .}} {
     set m [expr {$top eq "." ? "" : $top}].menubar.simulation
     if {![winfo exists $m] || ![catch {$m index "Simulation command…"}]} { return }
     set acc [dict get {free Ctrl+Shift+D ltspice A none {}} [xschem_tools::keys::mode]]
     $m insert 0 command -label "Simulation command…" -command xschem_tools::simdlg::open -accelerator $acc
-    $m insert 1 separator
+    $m insert 1 command -label "Simulate extracted views" -command xschem_tools::simrun::extracted
+    $m insert 2 separator
     # Layout menu, before Help: cross-probing with KLayout (tcl/layout.tcl)
     set bar [expr {$top eq "." ? "" : $top}].menubar
     if {![winfo exists $bar.xt_layout]} {

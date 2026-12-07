@@ -13,7 +13,11 @@ set ::boxes {}
 set m .menubar.simulation
 say "the Simulation menu has the entry" [expr {[$m entrycget 0 -label] eq "Simulation command…"}]
 xschem_tools::add_menus
-say "adding the menu twice adds it once" [expr {[$m entrycget 2 -label] ne "Simulation command…"}]
+set n 0
+for {set i 0} {$i <= [$m index end]} {incr i} {
+    if {[$m type $i] eq "command" && [$m entrycget $i -label] eq "Simulation command…"} { incr n }
+}
+say "adding the menu twice adds it once" [expr {$n == 1}]
 
 set mode $::env(MODE)
 $m invoke 0
