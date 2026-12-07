@@ -122,6 +122,36 @@ proc xschem_tools::simrun::fail {text} {
     }
 }
 
+# The netlist carries SIMCMD and SIMMODELS: they must be the config's. Offers to regenerate them; returns 0 when
+# they are not current after that (the user declined, or writing failed).
+proc xschem_tools::simrun::blocks_current {cfg title} {
+    foreach name {SIMCMD SIMMODELS} {
+        if {![xschem_tools::simcfg::has_instance $name]} { set st none; break }
+        set st [xschem_tools::simcfg::status $cfg [xschem getprop instance_notcl $name value]]
+        if {$st ne "current"} { break }
+    }
+    if {$st eq "current"} { return 1 }
+    if {[tk_messageBox -icon question -type okcancel -title $title -parent [xschem get topwindow] \
+            -message "The SIMCMD and SIMMODELS blocks don't match [file tail $cfg]. Regenerate them from it\
+            first?"] ne "ok"} { return 0 }
+    if {[catch {xschem_tools::simcfg::apply $cfg} err]} { fail "Writing the blocks failed: $err"; return 0 }
+    return 1
+}
+
+# Netlist the schematic shown into the folder and file xschem's own Simulate uses (proc simulate in xschem.tcl);
+# returns the netlist's path, error when there is none.
+proc xschem_tools::simrun::netlist {sch} {
+    if {[set_netlist_dir 0] eq {}} { error "No netlist folder." }
+    set dir [regsub {/$} $::netlist_dir {}]
+    set name [xschem get netlist_name]
+    set s [expr {$name ne {} ? [file rootname $name] : [file tail [file rootname $sch]]}]
+    set net [file join $dir $s.spice]
+    file delete -force $net
+    xschem netlist -noalert
+    if {![file exists $net]} { error "Netlisting failed: no $net." }
+    return $net
+}
+
 proc xschem_tools::simrun::extracted {} {
     variable busy
     if {$busy} { say 0 "Simulate extracted views: a run is going on."; return }
@@ -147,18 +177,7 @@ proc xschem_tools::simrun::extracted {} {
         fail "Simulate extracted views needs the spice netlist format."
         return
     }
-    # the netlist carries SIMCMD and SIMMODELS: they must be the config's
-    foreach name {SIMCMD SIMMODELS} {
-        if {![xschem_tools::simcfg::has_instance $name]} { set st none; break }
-        set st [xschem_tools::simcfg::status $cfg [xschem getprop instance_notcl $name value]]
-        if {$st ne "current"} { break }
-    }
-    if {$st ne "current"} {
-        if {[tk_messageBox -icon question -type okcancel -title "Simulate extracted views" \
-                -parent [xschem get topwindow] -message "The SIMCMD and SIMMODELS blocks don't match\
-                [file tail $cfg]. Regenerate them from it first?"] ne "ok"} { return }
-        if {[catch {xschem_tools::simcfg::apply $cfg} err]} { fail "Writing the blocks failed: $err"; return }
-    }
+    if {![blocks_current $cfg "Simulate extracted views"]} { return }
     set py [python_path]
     if {$py eq {} && [catch {exec python3 -c "import klayout_tools.sim"}]} {
         fail "klayout-tools not found (looked in \$KLAYOUT_TOOLS/python, ~/.klayout/salt/klayout-tools/python and\
@@ -166,15 +185,8 @@ proc xschem_tools::simrun::extracted {} {
         return
     }
 
-    # 1. xschem's netlist, where its own Simulate puts it (proc simulate in xschem.tcl)
-    if {[set_netlist_dir 0] eq {}} { fail "No netlist folder."; return }
-    set dir [regsub {/$} $::netlist_dir {}]
-    set name [xschem get netlist_name]
-    set s [expr {$name ne {} ? [file rootname $name] : [file tail [file rootname $sch]]}]
-    set net [file join $dir $s.spice]
-    file delete -force $net
-    xschem netlist -noalert
-    if {![file exists $net]} { fail "Netlisting failed: no $net."; return }
+    # 1. xschem's netlist, where its own Simulate puts it
+    if {[catch {netlist $sch} net]} { fail $net; return }
 
     set busy 1
     set bound [join [lmap {k v} $views {set _ "$k=$v"}] {, }]
@@ -185,7 +197,7 @@ proc xschem_tools::simrun::extracted {} {
         if {[info exists ::env(PYTHONPATH)] && $::env(PYTHONPATH) ne {}} { append pp : $::env(PYTHONPATH) }
         set env [list PYTHONPATH $pp]
     }
-    spawn $dir $env [list python3 -m klayout_tools.sim $net --config $cfg --deck-only] \
+    spawn [file dirname $net] $env [list python3 -m klayout_tools.sim $net --config $cfg --deck-only] \
         [namespace code [list assembled $cfg $d]]
 }
 

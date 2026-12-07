@@ -39,9 +39,9 @@ xschem top.sch &
 * **One xschem for cross-probing.** Only the first xschem gets port 2021; a second one starts normally, with no
   warning, but KLayout's Show selection in xschem keeps going to the first. Give the second its own
   `KT_XSCHEM_PORT` (and start a KLayout with the same value) if both need it.
-* **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…** and **Simulate
-  extracted views**. Cross-probing also needs KLayout running with klayout-tools and the layout linked to the
-  schematic; **Layout > Check KLayout connection** tells you whether it is listening.
+* **Check it loaded:** xschem has a **Layout** menu, and **Simulation > Simulation command…**, **Simulate
+  extracted views** and **Sweep (.step)…**. Cross-probing also needs KLayout running with klayout-tools and the
+  layout linked to the schematic; **Layout > Check KLayout connection** tells you whether it is listening.
 
 ## Hotkeys
 
@@ -151,6 +151,35 @@ note, such as an extracted netlist that is older than its layout. klayout-tools 
 `~/.klayout/salt/klayout-tools/python` or `/foss/designs/klayout-tools/python`. A config with only schematic views
 is refused: use xschem's own **Simulate**, which this leaves untouched.
 
+## Sweeps (.step)
+
+**Simulation > Sweep (.step)…** steps a testbench the way LTspice's `.step` does. It edits `<name>.sweep.json` next
+to the testbench (up to four rows, every combination runs, first row outermost):
+
+| Step | Name | Values |
+|---|---|---|
+| corner | | `tt ss ff sf fs` (any of them) |
+| temperature | | °C: a list, or start stop step (lin) |
+| param | a `.param` of the testbench | a list (`1k 2k 4k`), lin, or start stop points per decade (dec) / octave (oct) |
+| source | a V or I source | its DC value, as for param |
+
+**Run** netlists the testbench and writes one deck per corner into `<netlist folder>/<name>.sweep/`. The SIMCMD
+block becomes a loop: each pass sets the parameters (`alterparam`), resets, sets the temperature and sources,
+then runs the testbench's analyses, so every run lands in the corner's raw file as one dataset. A `.lib` section
+can't change inside an ngspice run, so each corner is its own ngspice process; they run in parallel in the
+background. Then:
+
+* a graph below the drawing shows the nodes listed under *Plot*: one wave per run, each with its own color and a
+  legend naming its values (`ss 125°C VDD=1.98`), x and y set to the data. Running again updates the same graph;
+* a table lists each run's `meas` results (sortable by column), also saved as `<name>.sweep/measures.csv`.
+
+![The sweep dialog](docs/img/sweep-dialog.png)
+![Eight runs of the inverter in one graph](docs/img/sweep-graph.png)
+![The measurements of each run](docs/img/sweep-table.png)
+
+Monte Carlo, post-layout (extracted) sweeps and batch PVT runs are not in this dialog: see
+[docs/integration-map.md](docs/integration-map.md).
+
 ## Tests
 
 ```sh
@@ -160,6 +189,7 @@ tests/test_symbols.sh          # the stimulus symbols, netlisted by xschem and r
 tests/test_simcfg.sh           # sim config -> SIMCMD/SIMMODELS, applied in xschem and simulated
 tests/test_simdlg.sh           # the dialog, driven in xschem under Xvfb (SHOTS=<dir> saves screenshots)
 tests/test_simrun.sh           # Simulate extracted views: klayout-tools' deck and ngspice, in xschem under Xvfb
+tests/test_sweep.sh            # sweeps: the file, the ngspice loop, and a run in xschem under Xvfb (SHOTS=<dir>)
 tests/test_keys.sh             # the hotkeys, each keymap, key events sent to xschem under Xvfb
 tests/test_layout.sh           # cross-probing, against a stand-in for klayout-tools' listener
 ```

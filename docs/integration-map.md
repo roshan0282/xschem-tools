@@ -1,7 +1,8 @@
 # Integration map: PVT, Monte Carlo, gm/ID and optimization around xschem-tools
 
-Status: draft, 2026-12-06. A planning document, not a contract. Anything here that crosses into klayout-tools is a
-*proposal* to be made there (see [CLAUDE.md](../CLAUDE.md) and [contract/README.md](../contract/README.md)).
+Status: draft, 2026-12-06; phase 1 checks done 2026-12-07 (§5.1). A planning document, not a contract. Anything
+here that crosses into klayout-tools is a *proposal* to be made there (see [CLAUDE.md](../CLAUDE.md) and
+[contract/README.md](../contract/README.md)).
 
 ## 1. What exists (checked 2026-12-06)
 
@@ -221,6 +222,50 @@ These go to a klayout-tools session. They aren't settled here.
 * L3: which PDKs under `/foss/pdks` ship `libs.tech/pygmid/techsweep_*.py`. The upstream IHP-Open-PDK tree has
   none for sg13g2 (checked 2026-12-06); the JKU course's own techsweep is the sg13g2 source.
 * Licenses of PyOPUS and VACASK (Codeberg; not checked here).
+
+### 5.1 Results of the L1 and L3 checks (2026-12-07)
+
+Run in IIC-OSIC-TOOLS with ngspice 47, xschem 3.4.8RC and pygmid 1.2.12.
+
+| Check | Result |
+|---|---|
+| One raw file from a loop, several analyses per run | **Holds.** `foreach v 1k 2k 4k` / `alterparam rl = $v` / `reset` / `op`, `write`, `tran`, `write`, `ac`, `write` with `set appendwrite` writes 9 plots into one file. `meas` runs in each pass (`f3db` 159, 79, 40 MHz for R 1k, 2k, 4k). `appendwrite` also appends to a raw file left from the previous run, and `rm` in `.control` does nothing: the generated block must `shell rm -f` the file first, or set `appendwrite` only after the first `write`. ngspice's `$&vec[$&i]` indexing is not accepted in `alterparam`: generate a `foreach` over the literal values |
+| xschem loads it as datasets | **Holds.** `xschem raw_read <file> tran` (or `ac`, `op`) takes that analysis's plots from every run: `xschem raw datasets` is 3 for each, and `xschem raw value out <i> <dset>` differs per run. The vector is named `out` in xschem, not `v(out)` |
+| `reset` keeps IHP's OSDI models | **Holds.** `pre_osdi psp103.osdi`, then a W loop with `reset` each pass: Id 0.40, 0.85, 1.79 mA, no errors |
+| IHP MOS corner by `alterparam` in one run | **Holds, exactly.** Setting the 36 `sg13g2_lv_*` parameters of `mos_ss` or `mos_ff` with `alterparam`, then `reset`, gives the same Id to 7 digits as loading `.lib … mos_ss` (`mos_ff`) in a separate run. Every plain corner section (tt, ss, ff, sf, fs) of `cornerMOSlv.lib` and `cornerMOShv.lib` is `.param` lines plus the same `.include`s, so it is safe for those. The `_mismatch` and `_stat` sections include other files and can't be switched this way |
+| IHP Monte Carlo with `reset` and `setseed` | **Holds.** With `mos_tt_stat`, each `reset` draws new values (4 runs, 4 different Id). `setseed 7` repeats the sequence exactly, run for run; `setseed 8` gives another |
+| One graph overlaying several raw files | **Holds.** Wave lines `"ss all; out % -1 <abs>/ss.raw tran"` and `"ff run0; out % 0 <abs>/ff.raw tran"` in one graph load both files (`xschem raw info` lists them) and draw them together. `% -1` draws every dataset of the wave in that wave's one color under one label, so a legend per run needs one wave line per dataset |
+| gm/ID tables (L3) | No PDK in `/foss/pdks` ships `libs.tech/pygmid/techsweep_*.py` for sky130A, gf180mcuD or ihp-sg13g2 (only asap7). The JKU course in the image has IHP tables: `/foss/examples/analog-course/gmid/sg13_{lv,hv}_{nmos,pmos}.mat`. pygmid 1.2.12 (with `--mode sweep`) and PyOPUS 0.14 are installed. `pygmid.Lookup` loads `sg13_lv_nmos.mat` (L 0.13–10 µm in 12 steps, VGS 0–1.5 V): at L = 0.5 µm, gm/ID 5 → 20 gives ID/W 48 → 1.3 µA/µm and fT 8.0 → 1.5 GHz. sky130A and gf180mcuD need a techsweep run once per PDK (pygmid's sweep mode), into a project-level cache |
+
+klayout-tools' `sim/pvt.py` (read for phase 2): corners `tt ss ff sf fs` with the same per-PDK model table as
+SIMMODELS; a condition is tagged `ss_v1620_t-40` (corner, supply in mV, temperature); supply and temperature
+come from each PDK's `PVT` table (sky130A 1.62/1.8/1.98 V, gf180mcuD 2.97/3.3/3.63 V, both −40/27/125 °C).
+ihp-sg13g2 has model lines but no `PVT` table, so no default grid. Sweep runs here should use the same tags, so
+a run in xschem and a SIM-7 run of the same condition have the same name.
+
+Found while building phase 2 (same versions):
+
+* **Order inside a pass:** `alterparam` before `reset`; `option temp = …` (or `set temp`) and `alter <src> dc = …`
+  after it, since `reset` undoes both. A `.temp` line in the netlist doesn't override the loop's temperature.
+  `alter … dc` changes only the DC value: a `pulse` source keeps its levels.
+* **Nested `foreach`** works; an `echo` marker per pass lines up with the `meas` lines on stdout. ngspice writes
+  errors to stderr unbuffered, so they don't interleave in order with stdout: a failed `meas` is detected by its
+  missing result, not by its error line.
+* **Graph:** a graph whose waves name their own raw files needs `autoload=1`, or nothing is drawn. With a base raw
+  file loaded, only waves from that file were drawn, so the sweep loads no base file. `setprop rect 2 n fullxzoom`
+  needs a base raw file, and `fullyzoom` set nothing in any case, so the axes are set from the analysis and from
+  hidden per-run `meas … max/min` lines. `vlegend=1` stacks the legend (one line per run).
+* **xschem bugs (3.4.8RC):** `xschem setprop rect -fast 2 n tok val`, the order the manual gives, crashes xschem;
+  xschem's own code writes `xschem setprop -fast rect …`. And `xschem raw clear` on the current raw file, followed
+  by `xschem raw rawfile`, crashed it too. The add-on uses neither.
+
+Consequences for phase 2:
+
+* Parameters, temperature, source values and, on IHP, MOS corners all fit in **one** ngspice run and one raw
+  file. Only sky130A and gf180mcuD corners (whole `.lib` sections) and IHP's non-MOS families need one process
+  per corner.
+* Monte Carlo on IHP fits in the same loop: a `_stat` section, `setseed`, N passes of `reset`.
+* The wave lines are generated per dataset, with the run's values as the alias, to get LTspice's step legend.
 
 ## 6. Suggested order
 

@@ -238,7 +238,8 @@ proc xschem_tools::simcfg::simcmd {cfg} {
     return "[join $out \n]\n"
 }
 
-proc xschem_tools::simcfg::simmodels {cfg} {
+# `corner` (optional) replaces the config's corner: the sweep (tcl/sweep.tcl) writes one deck per corner.
+proc xschem_tools::simcfg::simmodels {cfg {corner {}}} {
     variable PDKS
     set d [read $cfg]
     set m [dict get $d models]
@@ -246,7 +247,7 @@ proc xschem_tools::simcfg::simmodels {cfg} {
     set p [dict get $PDKS $pdk]
     set root "\$::env(PDK_ROOT)/$pdk"
     set out [list [marker $cfg]]
-    set corner [dict get $m corner]
+    if {$corner eq {}} { set corner [dict get $m corner] }
     if {[llength [dict get $p osdi]]} {
         # compiled models (ihp-sg13g2): loaded before ngspice reads the netlist
         lappend out .control
