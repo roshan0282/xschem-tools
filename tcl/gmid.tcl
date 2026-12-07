@@ -29,6 +29,13 @@ proc xschem_tools::gmid::to_um {v} {
     return [expr {$x < 1e-3 ? $x * 1e6 : double($x)}]
 }
 
+# A length typed in a dialog: um ("0.5"), or with a unit ("0.5u", "500n")
+proc xschem_tools::gmid::entry_um {v} {
+    set v [string trim $v]
+    if {[string is double -strict $v]} { return [expr {double($v)}] }
+    return [to_um $v]
+}
+
 # A width or length in um, written the way the instance had it: with "u" (IHP: w=10u), or a plain um number
 proc xschem_tools::gmid::fmt_um {um like} {
     set n [format %.4g $um]
@@ -82,10 +89,13 @@ proc xschem_tools::gmid::ask {q} {
     package require json::write
     set obj {}
     dict for {k v} $q {
-        lappend obj $k [expr {[string is double -strict $v] ? $v : [json::write string $v]}]
+        # numbers as JSON numbers (Tcl takes ".5" and "0x10", JSON doesn't)
+        lappend obj $k [expr {[string is double -strict $v] ? double($v) : [json::write string $v]}]
     }
-    set rc [catch {exec python3 -I $::xschem_tools::gmid::HELPER [json::write object {*}$obj] 2>@1} out]
-    if {[catch {json::json2dict [lindex [split [string trim $out] \n] end]} a]} {
+    # exits 1 on an error, with its answer still on stdout (and Tcl's "child process exited abnormally" after it)
+    catch {exec python3 -I $::xschem_tools::gmid::HELPER [json::write object {*}$obj] 2>@1} out
+    set line [lsearch -inline -glob [lreverse [split [string trim $out] \n]] "\{*"]
+    if {$line eq {} || [catch {json::json2dict $line} a]} {
         error "the gm/ID helper failed: [string trim $out]"
     }
     if {![dict get $a ok]} { error [dict get $a error] }
@@ -131,14 +141,26 @@ proc xschem_tools::gmid::device {} {
 
 # The op raw file of the top testbench, loaded (xschem's own op raw if one is loaded, else <netlist>.raw's op)
 proc xschem_tools::gmid::op_loaded {} {
-    if {![catch {xschem raw sim_type} t] && $t eq "op"} { return [xschem raw rawfile] }
     if {[set_netlist_dir 0] eq {}} { error "No netlist folder." }
     set top [xschem get schname 0]
-    set raw [file join [regsub {/$} $::netlist_dir {}] "[file rootname [file tail $top]].raw"]
-    if {![file exists $raw]} { error "No operating point: run the testbench with an op analysis first ($raw)." }
+    # <testbench>.raw, or the sim config's output.raw
+    set name "[file rootname [file tail $top]].raw"
+    set cfg [xschem_tools::simcfg::config_of_schematic $top]
+    if {[file exists $cfg] && ![catch {xschem_tools::simcfg::read $cfg} d]} {
+        set name [xschem_tools::simrun::raw_file $cfg $d]
+    }
+    set raw [file join [regsub {/$} $::netlist_dir {}] $name]
+    # read again every time (raw_read replaces what is loaded): a run since the last look rewrote the file
+    if {![file exists $raw]} {
+        if {![catch {xschem raw sim_type} t] && $t eq "op"} { return [xschem raw rawfile] }
+        error "No operating point: run the testbench with an op analysis first ($raw)."
+    }
     if {[catch {xschem raw_read $raw op} e] || [catch {xschem raw sim_type} t] || $t ne "op"} {
         error "[file tail $raw] has no operating point (op) plot."
     }
+    # the file is the top testbench's: read inside a subcircuit, xschem would tie it to that level, and its
+    # ports would no longer map up to the testbench's nets (resolved_net)
+    xschem set raw_level 0
     return $raw
 }
 
@@ -163,16 +185,16 @@ proc xschem_tools::gmid::show {} {
         set v {}
         foreach p {D G S B} { lappend v [volts [dict get $dev nets $p]] }
         set b [bias [dict get $dev kind] {*}$v]
-        set wtot [expr {[dict get $dev w] * [dict get $dev m]}]
         set a [ask [dict create op point table $table L [dict get $dev l] VGS [dict get $b VGS] \
-            VDS [dict get $b VDS] VSB [dict get $b VSB] W $wtot NG [dict get $dev ng]]]
+            VDS [dict get $b VDS] VSB [dict get $b VSB] W [dict get $dev w] NG [dict get $dev ng] M [dict get $dev m]]]
         set info [ask [dict create op info table $table]]
     } err]} {
         say 0 "gm/ID: $err"
         tk_messageBox -icon error -title "gm/ID" -parent [xschem get topwindow] -message $err
         return
     }
-    set last [dict create dev $dev table $table bias $b answer $a info $info raw $raw]
+    set last [dict create dev $dev table $table bias $b answer $a info $info raw $raw \
+        where [list [xschem get current_name] [xschem get sch_path]]]
     window
 }
 
@@ -281,7 +303,16 @@ proc xschem_tools::gmid::size_dialog {} {
     pack $w.f.b.close $w.f.b.apply $w.f.b.calc -side right -padx {4 0}
     grid $w.f.b -columnspan 2 -sticky e -pady {10 0}
     bind $w <Return> [namespace code compute]
+    # an entry changed after Compute: Apply waits for the next Compute
+    trace remove variable [namespace current]::s write [namespace code edited]
+    trace add variable [namespace current]::s write [namespace code edited]
     bind $w <Escape> [list destroy $w]
+}
+
+proc xschem_tools::gmid::edited {name key op} {
+    if {$key in {gm_id id l vds vsb} && [winfo exists .xt_gmid_size.f.b.apply]} {
+        .xt_gmid_size.f.b.apply state disabled
+    }
 }
 
 proc xschem_tools::gmid::compute {} {
@@ -290,7 +321,7 @@ proc xschem_tools::gmid::compute {} {
     set w .xt_gmid_size
     if {[catch {
         set id [xschem_tools::sweep::num $s(id)]
-        set a [ask [dict create op size table [dict get $last table] L [to_um $s(l)u] GM_ID $s(gm_id) ID $id \
+        set a [ask [dict create op size table [dict get $last table] L [entry_um $s(l)] GM_ID $s(gm_id) ID $id M [dict get $last dev m] \
             VDS $s(vds) VSB $s(vsb)]]
     } err]} {
         set s(result) "Can't size: $err"
@@ -298,6 +329,7 @@ proc xschem_tools::gmid::compute {} {
         return
     }
     set s(answer) $a
+    set s(answer_l) [entry_um $s(l)]
     set s(result) [format "W   %.4g um in %d finger(s) of %.3g um\nVGS %.3g V   fT %s   gm/gds %.3g   (%s)" \
         [dict get $a w] [dict get $a ng] [dict get $a w_finger] [dict get $a vgs] [fmt_hz [dict get $a ft]] \
         [dict get $a gm_gds] "[dict get $a region] inversion"]
@@ -316,13 +348,17 @@ proc xschem_tools::gmid::apply {} {
     set dev [dict get $last dev]
     set a $s(answer)
     set name [dict get $dev name]
+    if {[list [xschem get current_name] [xschem get sch_path]] ne [dict get $last where]} {
+        set s(result) "Go back to the schematic of $name first: Apply writes to it there."
+        return
+    }
     xschem push_undo
     xschem setprop -fast instance $name [dict get $dev wattr] [fmt_um [dict get $a w] [dict get $dev wraw]]
-    xschem setprop -fast instance $name [dict get $dev lattr] [fmt_um [to_um $s(l)u] [dict get $dev lraw]]
+    xschem setprop -fast instance $name [dict get $dev lattr] [fmt_um $s(answer_l) [dict get $dev lraw]]
     xschem setprop -fast instance $name [dict get $dev ngattr] [dict get $a ng]
     xschem set_modify 1
     xschem redraw
-    say 1 "$name: W [fmt_um [dict get $a w] [dict get $dev wraw]], L $s(l) um, [dict get $dev ngattr]\
+    say 1 "$name: W [fmt_um [dict get $a w] [dict get $dev wraw]], L [format %.4g $s(answer_l)] um, [dict get $dev ngattr]\
         [dict get $a ng]. Run the op again to check it (Ctrl+Z undoes it)."
     destroy .xt_gmid_size
 }

@@ -1,6 +1,6 @@
 # Integration map: PVT, Monte Carlo, gm/ID and optimization around xschem-tools
 
-Status: draft, 2026-12-06; phase 1 checks done 2026-12-07 (§5.1). A planning document, not a contract. Anything
+Status: draft, 2026-12-06; phases 1–3 and 5 built 2026-12-07 (§5.1–5.3); phase 4 waits on the contract. A planning document, not a contract. Anything
 here that crosses into klayout-tools is a *proposal* to be made there (see [CLAUDE.md](../CLAUDE.md) and
 [contract/README.md](../contract/README.md)).
 
@@ -279,9 +279,25 @@ JSON in and out; it imports only pygmid and numpy). Checked on IHP sg13_lv_nmos/
   `ng` fingers, and current per µm depends on the finger width. The readout warns past 20% difference; sizing picks
   `ng = round(W / W_table)`.
 * `xschem descend` into a modified schematic waits on a save dialog: the test saves first.
+* `xschem raw_read` inside a subcircuit ties the raw file to that level: `resolved_net` then stops mapping ports
+  up, and a port such as `vss` has no voltage. The readout reads the op file again each time (a new run rewrites
+  it) and then sets `xschem set raw_level 0`.
 
 Not done: sky130A and gf180mcuD tables (a techsweep config per PDK for pygmid's sweep mode, run once into a
 project-level cache), and a gm/ID chart (gm/ID vs. fT, ID/W) next to the readout.
+
+### 5.3 Phase 5 (post-layout corners), built 2026-12-07
+
+`sweeprun::run` checks the sim config's view bindings (`simrun::views`). With an extracted one, klayout-tools'
+`--deck-only` assembles the deck once (in the background), and `sweep::decks` replaces its SIMCMD and SIMMODELS
+blocks per corner exactly as in a schematic netlist: `sim.config.assemble` keeps every line but the retargeted
+`X` lines and relative includes, and both blocks hold only absolute paths, so the blocks survive verbatim. The
+assembled deck includes its cells file by absolute path, so the corners' decks still live in `<stem>.sweep/`.
+Checked in `tests/test_sweep.sh`: inv bound to `rc` (a stand-in kpex netlist, 50 fF more on `out`), 8 runs over
+tt/ss × 2 temperatures × 2 supplies, each slower than its schematic run.
+
+Not done: a pre- vs post-layout column in one table (today: two runs, two `measures.csv`), and running kpex when
+the extracted netlist is missing or stale (klayout-tools' `--extract`; `--deck-only` only reports it in a note).
 
 ## 6. Suggested order
 

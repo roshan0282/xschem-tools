@@ -57,6 +57,14 @@ eq "dialog rows round-trip" \
    puts [expr {[xschem_tools::sweeprun::axes_to_rows [xschem_tools::sweeprun::rows_to_axes \$r]] eq \$r}]" 1
 eq "dialog: lin needs three numbers" \
   "catch {xschem_tools::sweeprun::rows_to_axes {{param r lin {1 2}}}} e; puts \$e" "row 1: lin needs start, stop, step"
+eq "dialog: JSON numbers only as JSON spells them" \
+  "package require json::write; puts [lmap x {-40 1.5e3 .5 +5 0x10 10p} {xschem_tools::sweeprun::value \$x}]" '-40 1.5e3 {".5"} {"+5"} {"0x10"} {"10p"}'
+eq "loop: values reach ngspice as plain numbers (27C, 1V, 4k)" \
+  "puts [regexp -all -inline -line {foreach.*} [xschem_tools::sweep::loop_block {axes {{type temperature values {27C}} {type source name V1 values {1V 4k}}}} {analyses {{type op}}} r.raw {*}]]" \
+  "{foreach xt_0 27} {foreach xt_1 1 4000}"
+eq "loop: in ac, a voltage's range in dB, a current's left out" \
+  "puts [regexp -all -inline -line {meas.*} [xschem_tools::sweep::loop_block {axes {{type temperature values 27}} plot {out i(vdd)}} {analyses {{type ac sweep dec points 10 start 1 stop 1g}}} r.raw {*}]]" \
+  "{meas ac xt_hi0 max vdb(out)} {meas ac xt_lo0 min vdb(out)}"
 
 # the loop block in ngspice: a param, the temperature and a source value per pass, one raw file, one meas each
 if command -v ngspice >/dev/null; then
@@ -83,6 +91,25 @@ vmax = [float(x) for x in re.findall(r'^vmax\s+=\s+(\S+)', open(sys.argv[1]).rea
 ok = len(vmax) == 8 and len(set(round(v, 6) for v in vmax)) == 8
 sys.exit(not ok)
 PY"
+  cat > "$work/ac.spice" <<'EOF'
+* rc lowpass
+.param rl=1k
+V1 in 0 dc 0 ac 1
+R1 in out {rl}
+C1 out 0 1n
+EOF
+  tcl "puts [xschem_tools::sweep::loop_block {axes {{type param name rl values {1k 10k}}} plot {out}} {analyses {{type ac sweep dec points 10 start 1k stop 10meg}}} ac.raw {* xt-sweep}]
+       puts .end" >> "$work/ac.spice"
+  (cd "$work" && SPICE_USERINIT_DIR=$work ngspice -b ac.spice >"$work/ac.log" 2>&1)
+  check "ngspice ac: 2 passes, each with its dB range (0 dB at the low end, lower with the larger R)" "python3 - '$work/ac.log' <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+hi = [float(x) for x in re.findall(r'^xt_hi0\s+=\s+(\S+)', t, re.M)]
+lo = [float(x) for x in re.findall(r'^xt_lo0\s+=\s+(\S+)', t, re.M)]
+sys.exit(not (t.count('xt-run') >= 2 and len(hi) == 2 and len(lo) == 2 and all(abs(h) < 0.1 for h in hi) and lo[1] < lo[0] < -20))
+PY"
+  check "sweep axes for ac: log10 of the frequencies, logx" \
+    "[ \"\$(tcl 'puts [xschem_tools::sweep::axes {analyses {{type ac sweep dec points 10 start 1k stop 10meg}}} {{measures {xt_hi0 0 xt_lo0 -40}}}]')\" = 'logx 1 x1 3 x2 7 y1 -42 y2 2' ]"
 fi
 
 for t in xschem xvfb-run ngspice; do
@@ -96,6 +123,20 @@ printf 'source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc\nappend XSCHEM
 XSCHEM_TOOLS=$here "$here/scripts/hook-xschemrc.sh" "$proj/xschemrc" >/dev/null
 export PDK=sky130A PDK_ROOT=${PDK_ROOT:-/foss/pdks} XSCHEM_TOOLS=$here
 export SPICE_USERINIT_DIR=$work/init; mkdir -p "$work/init"
+# post-layout part: inv's RC view, a stand-in kpex netlist (skipped without klayout-tools)
+kt=$(printf 'source %s/tcl/simcfg.tcl\nsource %s/tcl/simrun.tcl\nputs [xschem_tools::simrun::python_path]\n' "$here" "$here" | tclsh)
+if [ -n "$kt" ]; then
+  export KT=$kt
+  touch "$proj/inv.gds"; mkdir -p "$proj/inv.gds.kt/pex"
+  cat > "$proj/inv.gds.kt/pex/inv_RC.spice" <<'EOF'
+* stand-in for kpex's RC netlist of inv: the schematic's devices and 50 fF on out
+.subckt inv in out vdd vss
+XM1 out in vss vss sky130_fd_pr__nfet_01v8 L=0.15 W=1 nf=1
+XM2 out in vdd vdd sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1
+C1 out vss 50f
+.ends
+EOF
+else echo "skip the post-layout part: klayout-tools not found"; fi
 (cd "$proj" && OUT=$work/out timeout 300 xvfb-run -a -s "-screen 0 1600x1000x24" \
    xschem -q --command "source $here/tests/tcl/sweep_gui.tcl" tb_inv.sch >"$work/gui.log" 2>&1)
 if [ -s "$work/out" ]; then cat "$work/out"; grep -q '^FAIL' "$work/out" && fail=1

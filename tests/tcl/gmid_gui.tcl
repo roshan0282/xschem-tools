@@ -46,6 +46,20 @@ proc shot {w name} {
 }
 shot .xt_gmid gmid-readout
 
+# run again with VIN at 0.7 V: the readout reads the new op, not the one it loaded before
+xschem setprop instance VIN value 0.7
+xschem save
+set net [xschem_tools::simrun::netlist [xschem get schname]]
+catch {exec sh -c "cd [file dirname $net] && ngspice -b [file tail $net]" 2>@1}
+xschem unselect_all
+xschem select instance M3
+xschem_tools::gmid::show
+say "after a new run the readout has its bias (VGS 0.7)" [near [dict get $xschem_tools::gmid::last bias VGS] 0.7 1e-6]
+xschem setprop instance VIN value 0.6
+xschem save
+set net [xschem_tools::simrun::netlist [xschem get schname]]
+catch {exec sh -c "cd [file dirname $net] && ngspice -b [file tail $net]" 2>@1}
+
 # inside x1: ports map to the testbench's nets
 xschem select instance x1
 xschem descend
@@ -73,6 +87,10 @@ set s(id) 20u
 .xt_gmid_size.f.b.calc invoke
 say "size: a W, fingers and VGS are shown" [string match "W *finger*VGS*" $s(result)]
 shot .xt_gmid_size gmid-size
+set s(l) 0.6
+say "size: editing an entry after Compute disables Apply" [.xt_gmid_size.f.b.apply instate disabled]
+set s(l) 0.5
+.xt_gmid_size.f.b.calc invoke
 set w [dict get $s(answer) w]
 set ng [dict get $s(answer) ng]
 .xt_gmid_size.f.b.apply invoke

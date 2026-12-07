@@ -179,8 +179,12 @@ background. Then:
 ![Eight runs of the inverter in one graph](docs/img/sweep-graph.png)
 ![The measurements of each run](docs/img/sweep-table.png)
 
-Monte Carlo, post-layout (extracted) sweeps and batch PVT runs are not in this dialog: see
-[docs/integration-map.md](docs/integration-map.md).
+**Post-layout corners:** when `<name>.sim.json` binds a cell to an extracted view (`"cells": {"inv": "rc"}`, as
+for Simulate extracted views), Run first has klayout-tools assemble the deck with the kpex netlist
+(`--deck-only`), then makes every corner's deck from it. Run once with `schematic` and once with `rc` to compare
+pre- and post-layout across the same corners.
+
+Monte Carlo and batch PVT runs are not in this dialog: see [docs/integration-map.md](docs/integration-map.md).
 
 ## gm/ID
 

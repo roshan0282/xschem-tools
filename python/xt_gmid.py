@@ -9,10 +9,11 @@ Requests (``table`` is the .mat file's path):
 
   {"op": "info",  "table": T}
       -> L, VGS, VDS, VSB ranges, the reference W, corner and temperature
-  {"op": "point", "table": T, "L": 0.5, "VGS": 0.6, "VDS": 0.6, "VSB": 0, "W": 10}
-      -> gm/ID, ID (for width W), ID/W, fT, gm/gds, VT, the inversion region
-  {"op": "size",  "table": T, "L": 0.5, "GM_ID": 12, "ID": 10e-6, "VDS": 0.6, "VSB": 0}
-      -> W for that drain current, the fingers (ng) that keep each near the table's W, VGS, ID/W, fT, gm/gds
+  {"op": "point", "table": T, "L": 0.5, "VGS": 0.6, "VDS": 0.6, "VSB": 0, "W": 10, "NG": 2, "M": 1}
+      -> gm/ID, ID (of all M devices of width W in NG fingers), ID/W, fT, gm/gds, VT, the inversion region
+  {"op": "size",  "table": T, "L": 0.5, "GM_ID": 12, "ID": 10e-6, "VDS": 0.6, "VSB": 0, "M": 1}
+      -> W of one of the M devices that together carry ID, the fingers (ng) that keep each near the table's W,
+         VGS, ID/W, fT, gm/gds
 
 ID/W holds for the table's finger width only (W/ng; checked on IHP sg13_lv_nmos: exact at 5 um per finger, 14%
 off at 1 um), so "point" takes W and NG and says how far the finger width is from the table's.
@@ -21,6 +22,9 @@ off at 1 um), so "point" takes W and NG and says how far the finger width is fro
 import json
 import math
 import sys
+import warnings
+
+warnings.filterwarnings("ignore")    # scipy's NaN warnings at the table's edges; NaNs are handled below
 
 
 def region(gm_id):
@@ -94,11 +98,14 @@ def point(t, q):
     gm_cgg = scalar(t.look_up("GM_CGG", **kw))
     gm_gds = scalar(t.look_up("GM_GDS", **kw))
     vt = scalar(t.look_up("VT", **kw))
+    if gm_id is None or id_w is None or id_w <= 0:
+        raise ValueError("No drain current at VGS = %g V, VDS = %g V: the device is off or has no VDS, so gm/ID is not"
+                         " defined" % (vgs, vds))
     out = {"gm_id": gm_id, "id_w": id_w, "ft": gm_cgg / (2 * math.pi) if gm_cgg is not None else None,
            "gm_gds": gm_gds, "vt": vt, "region": region(gm_id) if gm_id is not None else None}
     if "W" in q and id_w is not None:
-        w, ng = float(q["W"]), max(1, int(q.get("NG", 1)))
-        out["id"] = id_w * w
+        w, ng, m = float(q["W"]), max(1, int(q.get("NG", 1))), max(1, int(q.get("M", 1)))
+        out["id"] = id_w * w * m
         out["w_finger"] = w / ng
         out["w_table"] = float(__import__("numpy").atleast_1d(d["W"])[0])
     return out
@@ -119,12 +126,12 @@ def size(t, q):
         raise ValueError("gm/ID = %g is not reached at L = %g um (the table's range)" % (gm_id, L))
     vgs = scalar(t.look_upVGS(**kw))
     gm_cgg = scalar(t.look_up("GM_CGG", **kw))
-    w = i_d / id_w
+    w = i_d / id_w / max(1, int(q.get("M", 1)))     # per device: the instance's m copies share ID
     wref = float(__import__("numpy").atleast_1d(d["W"])[0])
     # fingers of about the table's width: ID/W is only the table's at that finger width (W/ng)
     ng = max(1, int(round(w / wref)))
-    return {"w": w, "ng": ng, "w_finger": w / ng, "w_table": wref, "vgs": vgs, "id_w": id_w, "ft": gm_cgg / (2 * math.pi) if gm_cgg else None,
-            "gm_gds": scalar(t.look_up("GM_GDS", **kw)), "region": region(gm_id)}
+    return {"w": w, "ng": ng, "w_finger": w / ng, "w_table": wref, "vgs": vgs, "id_w": id_w,
+            "ft": gm_cgg / (2 * math.pi) if gm_cgg else None, "gm_gds": scalar(t.look_up("GM_GDS", **kw)), "region": region(gm_id)}
 
 
 def main(argv):

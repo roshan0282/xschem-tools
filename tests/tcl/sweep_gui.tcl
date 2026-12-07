@@ -67,5 +67,32 @@ while {$xschem_tools::sweeprun::busy && [clock seconds] - $t0 < 120} { after 100
 set n 0
 for {set i 0} {$i < [xschem get rects 2]} {incr i} { if {[xschem getprop rect 2 $i xt_sweep] eq "1"} { incr n } }
 say "running again reuses the graph" [expr {$n == 1 && ![llength $::boxes]}]
+
+# post-layout corners: bind inv to its RC view (a stand-in kpex netlist with 50 fF more on out); klayout-tools
+# assembles the deck once and every corner's deck is made from it
+if {[info exists ::env(KT)]} {
+    set sch_tpd $tpd
+    set f [open tb_inv.sim.json]; set cfg [read $f]; close $f
+    set f [open tb_inv.sim.json w]; puts -nonewline $f [string map {{"inv": "schematic"} {"inv": "rc"}} $cfg]; close $f
+    set ::boxes {}
+    xschem_tools::sweeprun::run
+    set t0 [clock seconds]
+    while {$xschem_tools::sweeprun::busy && [clock seconds] - $t0 < 180} { after 100; update }
+    set errors [lmap b $::boxes {if {[string match *Regenerate* $b]} continue; set b}]
+    say "extracted: the sweep ends, no error box" [expr {!$xschem_tools::sweeprun::busy && ![llength $errors]}]
+    if {[llength $errors]} { puts $::out "     box: [lindex $errors end]" }
+    set l $xschem_tools::sweeprun::last
+    set dir [dict get $l dir]
+    set f [open $dir/tb_inv.ss.spice]; set deck [read $f]; close $f
+    say "extracted: each corner's deck is the assembled one (cells file, inv__rc)" \
+        [expr {[regexp {\.include \S+tb_inv\.schematic\.cells\.spice} $deck] && [string match "*inv__rc*" $deck]
+               && [string match "*sky130.lib.spice ss*" $deck] && ![string match "*sky130.lib.spice tt*" $deck]}]
+    set res [dict get $l results]
+    set ex_tpd [lmap r $res {expr {[dict exists $r measures tpd_hl] ? [dict get $r measures tpd_hl] : 0}}]
+    set slower 1
+    foreach s $sch_tpd e $ex_tpd { if {!($e > $s * 1.2)} { set slower 0 } }
+    say "extracted: 8 runs, each slower than the schematic's (50 fF more)" [expr {[llength $res] == 8 && $slower}]
+    if {!$slower} { puts $::out "     schematic $sch_tpd\n     extracted $ex_tpd" }
+}
 close $out
 exit

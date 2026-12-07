@@ -194,7 +194,8 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker} {
     foreach a $loop {
         set v xt_$i
         dict set var [key $a] $v
-        lappend out "${indent}foreach $v [join [values $a] { }]"
+        # plain numbers for ngspice: "27C" or "1V" pass the check (units are ignored) but not ngspice
+        lappend out "${indent}foreach $v [join [lmap x [values $a] {format %.12g [num $x]}] { }]"
         append indent "  "
         incr i
     }
@@ -222,7 +223,11 @@ proc xschem_tools::sweep::loop_block {sw sim raw marker} {
         set i 0
         foreach n [dict get $sw plot] {
             set vec [spice_vec $n]
-            if {$type eq "ac"} { set vec "vdb([string range $vec 2 end]" }
+            if {$type eq "ac"} {
+                # meas has vdb() for voltages only: a current's range is left out (the graph scales itself)
+                if {![regexp -nocase {^v\((.*)\)$} $vec -> inner]} { incr i; continue }
+                set vec "vdb($inner)"
+            }
             lappend out "${indent}meas $type xt_hi$i max $vec" "${indent}meas $type xt_lo$i min $vec"
             incr i
         }

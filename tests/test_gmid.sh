@@ -19,6 +19,7 @@ eq "widths are written like the instance's" \
 eq "bias: nmos" "puts [xschem_tools::gmid::bias nmos 0.8 0.6 0 0]" "VGS 0.6 VDS 0.8 VSB 0"
 eq "bias: nmos with drain and source swapped" "puts [xschem_tools::gmid::bias nmos 0.1 0.6 0.5 0]" "VGS 0.5 VDS 0.4 VSB 0.1"
 eq "bias: pmos as magnitudes (VSG VSD VBS)" "puts [xschem_tools::gmid::bias pmos 0.2 0.6 1.2 1.2]" "VGS 0.6 VDS 1.0 VSB 0.0"
+eq "L entries: um, or with a unit" "puts [lmap v {0.5 .5 0.5u 500n} {format %.4g [xschem_tools::gmid::entry_um \$v]}]" "0.5 0.5 0.5 0.5"
 mkdir -p "$work/t1" "$work/t2"; touch "$work/t2/mymos.mat"
 check "tables: \$XT_GMID_DIR first, colon separated" \
   "[ \"\$(XT_GMID_DIR=$work/t1:$work/t2 tcl 'puts [xschem_tools::gmid::find_table mymos {}]')\" = '$work/t2/mymos.mat' ]"
@@ -35,6 +36,21 @@ check "helper: info gives the axes, corner and temperature" \
   "[ \"\$(gm '{\"op\":\"info\",\"table\":\"$T/sg13_lv_nmos.mat\"}' | j 'd[\"L\"][0], d[\"W\"], d[\"corner\"], round(d[\"temp_c\"])')\" = '0.13 5.0 NOM 27' ]"
 check "helper: outside the table is an error (exit 1), not a number" \
   "! gm '{\"op\":\"point\",\"table\":\"$T/sg13_lv_nmos.mat\",\"L\":0.5,\"VGS\":2,\"VDS\":0.6,\"VSB\":0}' >'$work/oor.json' && grep -q 'VGS = 2 is outside the table' '$work/oor.json'"
+check "helper errors reach Tcl as their message only" \
+  "[ \"\$(tcl 'catch {xschem_tools::gmid::ask {op point table $T/sg13_lv_nmos.mat L 0.5 VGS 2 VDS .6 VSB 0}} e; puts \$e')\" = 'VGS = 2 is outside the table (0 to 1.5)' ]"
+check "helper: no drain current (VDS 0) is an error, not a null gm/ID" \
+  "! gm '{\"op\":\"point\",\"table\":\"$T/sg13_lv_nmos.mat\",\"L\":0.5,\"VGS\":0.6,\"VDS\":0,\"VSB\":0,\"W\":5}' >'$work/off.json' && grep -q 'No drain current' '$work/off.json'"
+check "helper: m copies carry m times the current; size divides it among them" "python3 - '$here' '$T' <<'PY'
+import json, subprocess, sys
+h, T = sys.argv[1] + '/python/xt_gmid.py', sys.argv[2] + '/sg13_lv_nmos.mat'
+ask = lambda q: json.loads(subprocess.run(['python3', '-I', h, json.dumps(q)], capture_output=True, text=True).stdout)
+b = dict(op='point', table=T, L=0.5, VGS=0.6, VDS=0.8, VSB=0, W=5, NG=1)
+p1, p2 = ask(b), ask(dict(b, M=2))
+s1 = ask({'op': 'size', 'table': T, 'L': 0.5, 'GM_ID': 12, 'ID': 2e-5, 'VDS': 0.6, 'VSB': 0})
+s2 = ask({'op': 'size', 'table': T, 'L': 0.5, 'GM_ID': 12, 'ID': 2e-5, 'VDS': 0.6, 'VSB': 0, 'M': 2})
+sys.exit(not (abs(p2['id'] - 2 * p1['id']) < 1e-12 and p2['w_finger'] == p1['w_finger'] == 5
+              and abs(s2['w'] - s1['w'] / 2) < 1e-9))
+PY"
 check "helper: size then point at its VGS gives the requested ID back (within 2%)" "python3 - '$here' '$T' <<'PY'
 import json, subprocess, sys
 h, T = sys.argv[1] + '/python/xt_gmid.py', sys.argv[2] + '/sg13_lv_nmos.mat'

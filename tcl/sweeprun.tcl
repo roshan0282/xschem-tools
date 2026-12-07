@@ -2,7 +2,9 @@
 # <name>.sweep.json next to the testbench and runs it: xschem netlists the testbench, one deck per corner is
 # written to <netlist folder>/<name>.sweep/, the decks run in parallel in the background (one ngspice each), then
 # a graph below the drawing shows every run of the plotted nodes and a window lists each run's measurements
-# (also saved as <name>.sweep/measures.csv).
+# (also saved as <name>.sweep/measures.csv). When the sim config binds a cell to an extracted view, klayout-tools
+# assembles the deck first (`--deck-only`, as Simulate extracted views does) and the corners' decks are made from it:
+# post-layout corners.
 #
 #   xschem_tools::sweeprun::dialog     open the sweep dialog for the testbench shown
 #   xschem_tools::sweeprun::run        run its <name>.sweep.json as it is
@@ -42,7 +44,7 @@ proc xschem_tools::sweeprun::to_json {d} {
                 lappend o values [json::write array {*}[lmap v [dict get $a values] {value $v}]]
             } else {
                 set s {}
-                dict for {k v} [dict get $a $how] { lappend s $k [expr {$k eq "points" ? int($v) : [value $v]}] }
+                dict for {k v} [dict get $a $how] { lappend s $k [value $v] }
                 lappend o $how [json::write object {*}$s]
             }
         }
@@ -56,7 +58,8 @@ proc xschem_tools::sweeprun::to_json {d} {
 }
 
 proc xschem_tools::sweeprun::value {v} {
-    if {[string is double -strict $v] && [regexp {^[+-]?[0-9.]} $v]} { return $v }
+    # a JSON number as JSON spells one (not ".5", "+5" or "0x10"); anything else, "10p" included, a string
+    if {[regexp {^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$} $v]} { return $v }
     return [json::write string $v]
 }
 
@@ -135,7 +138,47 @@ proc xschem_tools::sweeprun::run {} {
     if {[catch {xschem_tools::sweep::read $swcfg} sw]} { fail $sw; return }
     if {![xschem_tools::simrun::blocks_current $simcfg "Sweep"]} { return }
     if {[catch {xschem_tools::simrun::netlist $sch} net]} { fail $net; return }
-    set f [open $net]; set text [read $f]; close $f
+    set views [xschem_tools::simrun::views $sim]
+    if {![llength $views]} {
+        set f [open $net]; set text [read $f]; close $f
+        start $sw $sim $simcfg $swcfg $net $text {}
+        return
+    }
+    # extracted views: klayout-tools assembles the deck once (contract sim-config.md, SIM-8); every corner's deck
+    # is that deck with its SIMCMD and SIMMODELS blocks replaced, as for a schematic netlist
+    set py [xschem_tools::simrun::python_path]
+    if {$py eq {} && [catch {exec python3 -c "import klayout_tools.sim"}]} {
+        fail "Sweep: klayout-tools not found, and [file tail $simcfg] binds extracted views."
+        return
+    }
+    set env {}
+    if {$py ne {}} {
+        set pp $py
+        if {[info exists ::env(PYTHONPATH)] && $::env(PYTHONPATH) ne {}} { append pp : $::env(PYTHONPATH) }
+        set env [list PYTHONPATH $pp]
+    }
+    set busy 1
+    say 1 "Sweep: assembling the deck ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])…"
+    xschem_tools::simrun::spawn [file dirname $net] $env \
+        [list python3 -m klayout_tools.sim $net --config $simcfg --deck-only] \
+        [namespace code [list assembled $sw $sim $simcfg $swcfg $net]]
+}
+
+proc xschem_tools::sweeprun::assembled {sw sim simcfg swcfg net code text} {
+    variable busy 0
+    if {$code != 0} {
+        fail "Sweep: klayout-tools could not assemble the deck:\n[string trim [regsub -all -line {^error: } $text {}]]"
+        return
+    }
+    lassign [xschem_tools::simrun::deck_of $text] deck notes
+    if {![file exists $deck]} { fail "Sweep: klayout-tools gave no deck:\n$text"; return }
+    set f [open $deck]; set body [read $f]; close $f
+    start $sw $sim $simcfg $swcfg $net $body $notes
+}
+
+# Write one deck per corner from `text` (the netlist, or klayout-tools' assembled deck) and start running them
+proc xschem_tools::sweeprun::start {sw sim simcfg swcfg net text notes} {
+    variable busy
     set stem [xschem_tools::simcfg::stem $simcfg]
     if {[catch {xschem_tools::sweep::decks $text $swcfg $simcfg $stem} decks]} { fail $decks; return }
     set dir [file join [file dirname $net] $stem.sweep]
@@ -143,7 +186,10 @@ proc xschem_tools::sweeprun::run {} {
     file mkdir $dir
     variable state
     set plan [xschem_tools::sweep::plan $sw $sim]
-    set state [dict create sw $sw sim $sim dir $dir stem $stem left {} running 0 done {} plan {} t0 [clock milliseconds]]
+    set views [xschem_tools::simrun::views $sim]
+    set state [dict create sw $sw sim $sim dir $dir stem $stem left {} running 0 done {} plan {} \
+        t0 [clock milliseconds] views $views notes $notes \
+        where [list [xschem get current_name] [xschem get sch_path]]]
     foreach {corner deck raw} $decks p $plan {
         set name "$stem.$corner.spice"
         set f [open [file join $dir $name] w]; puts -nonewline $f $deck; close $f
@@ -152,7 +198,8 @@ proc xschem_tools::sweeprun::run {} {
     }
     set busy 1
     set runs [expr {[llength [lindex $plan 0 1]] * [llength $plan]}]
-    set note [expr {[llength [xschem_tools::simrun::views $sim]] ? " (schematic views: extracted sweeps come later)" : ""}]
+    set note [expr {[llength $views] ? " ([join [lmap {k v} $views {set _ "$k=$v"}] {, }])" : ""}]
+    if {[llength $notes]} { append note " ([join $notes {; }])" }
     say 1 "Sweep: $runs runs in [llength $plan] ngspice process[expr {[llength $plan] > 1 ? "es" : ""}]…$note"
     next_decks
 }
@@ -213,12 +260,15 @@ proc xschem_tools::sweeprun::finished {} {
     if {[llength $bad] == [llength [dict get $state plan]]} { fail "Sweep: ngspice wrote no raw file: [join $bad {; }]"; return }
     set type [xschem_tools::sweep::plot_type [dict get $state sim]]
     set nodes [expr {[dict exists $sw plot] ? [dict get $sw plot] : {}}]
-    if {[llength $nodes] && $type ne {}} {
+    # the runs end in the background: the graph goes into the testbench only if it is still the one shown
+    set moved [expr {[list [xschem get current_name] [xschem get sch_path]] ne [dict get $state where]}]
+    if {[llength $nodes] && $type ne {} && !$moved} {
         graph $sw [dict get $state plan] $dir $nodes $type [xschem_tools::sweep::axes [dict get $state sim] $results]
     }
     set secs [format %.1f [expr {([clock milliseconds] - [dict get $state t0]) / 1000.0}]]
     set text "Sweep done: [llength $results] runs in $secs s"
     if {[llength $bad]} { append text "; no results for [join $bad {, }]" }
+    if {$moved} { append text "; no graph: the testbench is no longer shown (the raw files are in $dir)" }
     say [expr {![llength $bad]}] $text
     if {[llength [concat {*}[lmap r $results {dict keys [xschem_tools::sweep::shown [dict get $r measures]]}]]]} { table }
 }
