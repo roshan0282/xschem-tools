@@ -19,6 +19,9 @@ check "the PDK table is contract/sim-config.md's" "[ \"\$(tclsh '$here/tests/tcl
 check "status: the fixture's blocks are current" \
   "[ \"\$(tcl 'puts [xschem_tools::simcfg::status $fix/sch/tb_inv.sim.json [xschem_tools::simcfg::simcmd $fix/sch/tb_inv.sim.json]]')\" = current ]"
 cp "$fix/sch/tb_inv.sim.json" "$work/tb_inv.sim.json"
+cp "$work/tb_inv.sim.json" "$work/clock bench.sim.json"
+status=$(tcl "set cfg {$work/clock bench.sim.json}; puts [xschem_tools::simcfg::status \$cfg [xschem_tools::simcfg::simmodels \$cfg]]")
+check "status: generated block for a spaced filename" '[ "$status" = current ]'
 old=$(tcl "puts -nonewline [xschem_tools::simcfg::simcmd $work/tb_inv.sim.json]")
 sed -i 's/"corner": "tt"/"corner": "ff"/' "$work/tb_inv.sim.json"
 check "status: stale after the config changes" \

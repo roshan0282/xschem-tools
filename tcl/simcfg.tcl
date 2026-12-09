@@ -261,7 +261,9 @@ proc xschem_tools::simcfg::simmodels {cfg {corner {}}} {
     }
     if {[dict exists $m includes]} {
         foreach inc [dict get $m includes] {
-            lappend out ".include [file normalize [file join [file dirname [file normalize $cfg]] $inc]]"
+            set path [file normalize [file join [file dirname [file normalize $cfg]] $inc]]
+            if {[regexp {\s} $path]} { set path "'$path'" }
+            lappend out ".include $path"
         }
     }
     set temp [expr {[dict exists $m temperature] ? [dict get $m temperature] : 27}]
@@ -272,7 +274,7 @@ proc xschem_tools::simcfg::simmodels {cfg {corner {}}} {
 # A block value's marker against the config file now: current (same file, same hash), stale (same file, the file
 # changed since or is gone), foreign (names another file), none (no marker: hand-written).
 proc xschem_tools::simcfg::status {cfg value} {
-    if {![regexp {\* kt-sim-config (\S+) sha256=([0-9a-f]{64})} $value -> name hash]} { return none }
+    if {![regexp {\* kt-sim-config ([^\r\n]+) sha256=([0-9a-f]{64})} $value -> name hash]} { return none }
     if {$name ne [file tail $cfg]} { return foreign }
     if {![file readable $cfg] || $hash ne [sha2::sha256 -hex -filename $cfg]} { return stale }
     return current

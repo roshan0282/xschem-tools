@@ -250,6 +250,11 @@ proc xschem_tools::simrun::assembled {cfg d code text} {
         [namespace code [list simulated $d $deck $raw $notes]]
 }
 
+# ngspice can exit successfully after a failed .measure and still write the raw file.
+proc xschem_tools::simrun::measure_failed {text} {
+    return [regexp -nocase -line {^[ \t]*(error:[ \t]*measure(ment)?\M|\.?meas(ure)?[ \t]+.*failed!)} $text]
+}
+
 # 3. ngspice ended: keep its output next to the deck, load the raw file
 proc xschem_tools::simrun::simulated {d deck raw notes code text} {
     variable busy 0
@@ -259,6 +264,7 @@ proc xschem_tools::simrun::simulated {d deck raw notes code text} {
     set meas [regexp -all -inline -line {^\S+\s+=\s+\S+.*$} $text]
     set last [dict create deck $deck raw $raw log $log notes $notes meas $meas code $code]
     if {![file exists $raw]} { fail "ngspice wrote no [file tail $raw] (exit $code); see $log"; return }
+    if {$code != 0 || [measure_failed $text]} { fail "ngspice failed; see $log"; return }
     set plan [load_plan $d]
     if {[lindex $plan 0] eq "raw_read"} {
         xschem raw_read $raw [lindex $plan 1]

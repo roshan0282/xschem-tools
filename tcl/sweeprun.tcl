@@ -201,6 +201,7 @@ proc xschem_tools::sweeprun::deck_done {corner name raw code text} {
     variable state
     dict incr state running -1
     set f [open [file join [dict get $state dir] [file rootname $name].log] w]; puts -nonewline $f $text; close $f
+    if {[xschem_tools::simrun::measure_failed $text]} { set code 1 }
     dict lappend state done [list $corner $raw $code [xschem_tools::sweep::measures $text]]
     if {[llength [dict get $state left]] || [dict get $state running]} {
         say 1 "Sweep: [llength [dict get $state done]] of [llength [dict get $state plan]] corners done…"
@@ -222,7 +223,7 @@ proc xschem_tools::sweeprun::finished {} {
         lassign $p corner runs raw
         set d [lsearch -inline -index 0 [dict get $state done] $corner]
         lassign $d - - code meas
-        if {![file exists [file join $dir $raw]]} { lappend bad "$corner (see [file rootname $raw].log)" }
+        if {$code != 0 || ![file exists [file join $dir $raw]]} { lappend bad "$corner (see [file rootname $raw].log)" }
         set i 0
         foreach r $runs {
             set m [expr {[dict exists $meas $i] ? [dict get $meas $i] : {}}]
@@ -233,7 +234,7 @@ proc xschem_tools::sweeprun::finished {} {
     set csv [file join $dir measures.csv]
     set f [open $csv w]; puts -nonewline $f [xschem_tools::sweep::csv $sw $results]; close $f
     set last [dict create dir $dir results $results csv $csv bad $bad]
-    if {[llength $bad] == [llength [dict get $state plan]]} { fail "Sweep: ngspice wrote no raw file: [join $bad {; }]"; return }
+    if {[llength $bad] == [llength [dict get $state plan]]} { fail "Sweep: ngspice failed or wrote no raw file: [join $bad {; }]"; return }
     set type [xschem_tools::sweep::plot_type [dict get $state sim]]
     set nodes [expr {[dict exists $sw plot] ? [dict get $sw plot] : {}}]
     # the runs end in the background: the graph goes into the testbench only if it is still the one shown
