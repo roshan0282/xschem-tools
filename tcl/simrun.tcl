@@ -53,7 +53,11 @@ proc xschem_tools::simrun::load_plan {d} {
 proc xschem_tools::simrun::python_path {} {
     set tries [list]
     if {[info exists ::env(KLAYOUT_TOOLS)]} { lappend tries [file join $::env(KLAYOUT_TOOLS) python] }
-    if {[info exists ::env(HOME)]} { lappend tries [file join $::env(HOME) .klayout salt klayout-tools python] }
+    if {[info exists ::env(KLAYOUT_HOME)] && $::env(KLAYOUT_HOME) ne {}} {
+        lappend tries [file join $::env(KLAYOUT_HOME) salt klayout-tools python]
+    } elseif {[info exists ::env(HOME)]} {
+        lappend tries [file join $::env(HOME) .klayout salt klayout-tools python]
+    }
     lappend tries /foss/designs/klayout-tools/python
     foreach p $tries {
         if {[file exists [file join $p klayout_tools sim __main__.py]]} { return [file normalize $p] }
@@ -67,8 +71,7 @@ proc xschem_tools::simrun::python_env {} {
     set py [python_path]
     if {$py eq {}} {
         if {![catch {exec python3 -c "import klayout_tools.sim"}]} { return {} }
-        error "klayout-tools not found (looked in \$KLAYOUT_TOOLS/python, ~/.klayout/salt/klayout-tools/python and\
-            /foss/designs/klayout-tools/python)."
+        error "klayout-tools not found. Set \$KLAYOUT_TOOLS to its installation folder or install it in KLayout's Salt folder."
     }
     set pp $py
     if {[info exists ::env(PYTHONPATH)] && $::env(PYTHONPATH) ne {}} { append pp : $::env(PYTHONPATH) }

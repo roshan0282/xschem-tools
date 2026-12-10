@@ -25,6 +25,37 @@ Runs in the IIC-OSIC-TOOLS container (or one laid out like it), from `/foss/desi
 
 ## Install and start
 
+### Project launcher
+
+From a graphical session in the container, run:
+
+```sh
+/foss/designs/xschem-tools/scripts/project-launcher.py
+```
+
+Choose a project folder, PDK, and schematic. You can also select a layout and change
+the simulation output folder (the default is `simulations/` inside the project).
+Use **Set Up Xschem Integration** once to create or hook the project's xschemrc, then
+**Save Project** to keep the settings. Use **Open Xschem**, **Open KLayout**, or
+**Open Both**.
+
+Use **Installation → Find Tools in Folder…** for an installation under a folder such
+as `.tooling`. It fills in paths it recognizes. You can also browse for the
+`xschem-tools` and `klayout-tools` folders individually, and set the KLayout data
+folder, PDK root, and tool executables. Use **Cross-probing** to set the ports.
+
+The launcher passes the selected add-on paths to both tools. The existing Xschem
+hook respects `XSCHEM_TOOLS`, so moving the add-on only requires selecting its
+new folder. KLayout can load a selected checkout directly. If the KLayout data
+folder already loads another copy of klayout-tools through Salt, choose that
+copy or use a separate KLayout data folder.
+
+The launcher uses Python 3 with Tkinter. In the container, it saves named
+profiles in `/foss/designs/.xschem-tools/projects.json` so they survive recreation.
+Use `--profiles /path/to/projects.json` to select another file.
+
+### Manual setup
+
 **Once per project:** hook the project's xschemrc (see [contract/environment.md](contract/environment.md)). The
 script only appends a marked block, once, after a timestamped backup; `--create` writes a new rc that loads the
 PDK's rc, then the add-on.
@@ -40,6 +71,14 @@ PDK's rc, then the add-on.
 sak-pdk sky130A                  # or gf180mcuD, ihp-sg13g2: the container starts with ihp-sg13g2
 cd /foss/designs/<project>       # xschem reads ./xschemrc from the folder it is started in
 xschem top.sch &
+```
+
+For a manual launch with the add-ons under a different directory, set their paths
+before starting the tools. Use the path as seen inside the container:
+
+```sh
+export XSCHEM_TOOLS=/path/to/.tooling/xschem-tools
+export KLAYOUT_TOOLS=/path/to/.tooling/klayout-tools
 ```
 
 * **Pick the PDK first.** The rc loads `$PDK_ROOT/$PDK/libs.tech/xschem/xschemrc`, so with the container's
@@ -169,7 +208,7 @@ A config can bind a cell to its layout's kpex netlist instead of its schematic: 
 
 Every step runs in the background. The status bar shows progress, then the `meas` results and any klayout-tools
 note, such as an extracted netlist that is older than its layout. klayout-tools is found in `$KLAYOUT_TOOLS/python`,
-`~/.klayout/salt/klayout-tools/python` or `/foss/designs/klayout-tools/python`. A config with only schematic views
+the active KLayout data folder's `salt/klayout-tools/python`, or `/foss/designs/klayout-tools/python`. A config with only schematic views
 is refused: use xschem's own **Simulate**, which this leaves untouched.
 
 ## Sweeps (.step)

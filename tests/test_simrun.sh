@@ -29,6 +29,10 @@ eq "deck-only output: the deck, then the notes" \
 mkdir -p "$work/kt/python/klayout_tools/sim"; touch "$work/kt/python/klayout_tools/sim/__main__.py"
 check "klayout-tools: \$KLAYOUT_TOOLS first" \
   "[ \"\$(KLAYOUT_TOOLS=$work/kt tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
+mkdir -p "$work/KLayout data/salt"
+ln -s "$work/kt" "$work/KLayout data/salt/klayout-tools"
+check "klayout-tools: custom KLayout data folder" \
+  "[ \"\$(KLAYOUT_TOOLS= KLAYOUT_HOME='$work/KLayout data' tcl 'puts [xschem_tools::simrun::python_path]')\" = '$work/kt/python' ]"
 
 for t in xschem xvfb-run ngspice; do
   command -v $t >/dev/null || { echo "skip xschem parts: no $t"; exit $fail; }
